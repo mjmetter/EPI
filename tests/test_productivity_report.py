@@ -1061,3 +1061,19 @@ class TestContributorPrivacy(unittest.TestCase):
 
         self.assertNotIn("Alice Example", default_html)
         self.assertIn("Alice Example", opted_in_html)
+
+    def test_cli_writes_support_repo_pages_linked_from_product_page(self):
+        """Every repo link on the product page, support repos included, points at a generated page."""
+        with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as out:
+            self._write_repo(Path(base))
+            support = json.loads((Path(base) / "products" / "alpha" / "2026-01_repo-a.json").read_text())
+            support["meta"].update({"repo": "ci-tools", "category": "support"})
+            (Path(base) / "products" / "alpha" / "2026-01_ci-tools.json").write_text(json.dumps(support))
+            (Path(base) / "repos.yaml").write_text("products:\n  alpha:\n    display_name: Alpha\n")
+            _mod.main(["--base-dir", base, "--output-dir", out])
+
+            product_html = (Path(out) / "productivity_alpha.html").read_text()
+            links = set(re.findall(r"href=['\"](productivity_alpha_[\w-]+\.html)['\"]", product_html))
+            self.assertIn("productivity_alpha_ci-tools.html", links)
+            for link in links:
+                self.assertTrue((Path(out) / link).exists(), f"broken link: {link}")

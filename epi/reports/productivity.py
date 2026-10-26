@@ -2971,15 +2971,6 @@ def render_repo_page(
     )
 
 
-def _is_support_repo(product_dir: Path, repo: str, months: list[str]) -> bool:
-    """Return True if this repo carries meta.category == 'support' in its most recent available month."""
-    for month in reversed(months):
-        data = load_repo_data(product_dir, month, repo)
-        if data is not None:
-            return bool(data.get("meta", {}).get("category") == "support")
-    return False
-
-
 # ─── ENTRY POINT ──────────────────────────────────────────────────────────────
 
 
@@ -3054,11 +3045,10 @@ def main(argv: list[str] | None = None) -> None:
         out.write_text(html, encoding="utf-8")
         print(f"  Written: {out}")
 
-        # Per-repo pages — exclude support repos (same policy as EPI dashboard)
+        # Per-repo pages — support repos included, since the product page links to them too
         all_repos: set[str] = set()
         for month in product_months:
             all_repos.update(discover_repos(product_dir, month))
-        all_repos = {r for r in all_repos if not _is_support_repo(product_dir, r, product_months)}
 
         for repo in sorted(all_repos):
             html = render_repo_page(
