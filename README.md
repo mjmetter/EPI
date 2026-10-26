@@ -36,7 +36,7 @@ To run against your own data, copy `repos.yaml.example` → `repos.yaml`, popula
 
 ## Productivity Dashboard
 
-A standalone static dashboard for monthly engineering reviews with teams and leadership. It combines four team throughput trends (normalised per engineer), DORA metrics with per-metric bands, a YoY deep-dive analysis, and AI tool spend tracking.
+A standalone static dashboard for monthly engineering reviews with teams and leadership. It combines DORA metrics with per-metric bands (deployment frequency, lead time, change failure rate, MTTR), a YoY deep-dive, AI tool spend tracking, and team throughput trends as context.
 
 ```bash
 generate-productivity-report
@@ -52,14 +52,35 @@ reports/productivity_{product}.html                # Product: one line per repo
 reports/productivity_{product}_{repo}.html         # Repo: full history + activity breakdown
 ```
 
-**What it shows** (team averages: the team's monthly total divided by its active headcount):
+### Outcome metrics
+
+These are the metrics EPI scores, each with its own band and trend:
 
 | Metric | Definition |
 |--------|-----------|
-| Lines Changed per Engineer | (added + removed lines) / headcount |
+| Deployment Frequency | Successful production deployments per month (DORA) |
+| Lead Time | Median time from commit to the deployment that shipped it (DORA) |
+| Change Failure Rate | % of deployments that were a rollback or hotfix (DORA) |
+| MTTR | Mean time to restore after a sev1/sev2 incident (DORA) |
+| Rework Rate | bugfix commits / (feature + bugfix commits) |
+| Post-Release Defect Rate | defects reported after release / features shipped |
+
+Team health (bus factor, knowledge distribution) and planning (cycle delivery accuracy)
+are scored the same way. See [EPI Scoring](#epi-scoring-score-epi).
+
+### Throughput: context, not targets
+
+**Volume is not productivity.** These show capacity shifts (e.g. after a reorg or a
+tooling change) and explain movements in the outcome metrics; they are never scored or
+used as targets. Each is a team average: the team's monthly total divided by its active
+headcount, never a per-person figure.
+
+| Metric | Definition |
+|--------|-----------|
 | MRs per Engineer | MRs merged / headcount |
 | Commits per Engineer | non-bot commits / headcount |
 | Feature Commits per Engineer | feature-classified commits / headcount |
+| Lines Changed per Engineer | (added + removed lines) / headcount |
 
 **Features:**
 - 13-month rolling window — always shows true year-over-year comparison
@@ -212,6 +233,9 @@ python3 -m pytest tests/test_productivity_report.py::TestChatIntegration -v
 ## Metrics Reference
 
 ### Git Metrics (`collect-git-metrics`)
+
+Raw inputs. Counts such as commits, MRs and lines changed are context for reading the
+outcome metrics, not measures of productivity in themselves.
 
 | Metric | What It Measures |
 |--------|-----------------|
