@@ -1,0 +1,92 @@
+{
+  "meta": {
+    "repo": "repo-d",
+    "month": "2025-12",
+    "branch": "main",
+    "collected_at": "2026-01-01T00:00:00Z",
+    "date_range": {
+      "start": "2025-12-01",
+      "end": "2026-01-01"
+    },
+    "trailing_window": {
+      "start": "2025-06-01",
+      "end": "2026-01-01"
+    }
+  },
+  "commits": {
+    "total": 72,
+    "active_contributors": 4,
+    "per_contributor": {
+      "grace": 29,
+      "heidi": 22,
+      "alice": 14,
+      "ivan": 7
+    }
+  },
+  "tickets": {
+    "unique_count": 13,
+    "ids": [
+      "ALPHA-900",
+      "ALPHA-901",
+      "ALPHA-902",
+      "ALPHA-903",
+      "ALPHA-904",
+      "ALPHA-905",
+      "ALPHA-906",
+      "ALPHA-907",
+      "ALPHA-908",
+      "ALPHA-909",
+      "ALPHA-910",
+      "ALPHA-911",
+      "ALPHA-912"
+    ]
+  },
+  "lines_changed": {
+    "added": 4320,
+    "removed": 1920,
+    "net": 2400
+  },
+  "focus_score": {
+    "percentage": 85.0,
+    "focused_commits": 61,
+    "total_scored": 72
+  },
+  "commit_classification": {
+    "feature": 32,
+    "bugfix": 6,
+    "test": 12,
+    "tooling": 6,
+    "maintenance": 7,
+    "docs": 5,
+    "other": 6
+  },
+  "mr_classification": {
+    "feature": 0,
+    "bugfix": 5,
+    "test": 0,
+    "tooling": 0,
+    "maintenance": 0,
+    "docs": 0,
+    "other": 0
+  },
+  "rework_rate": {
+    "percentage": 15.8,
+    "bugfix_count": 6,
+    "feature_plus_bugfix": 38
+  },
+  "bus_factor": {
+    "value": 2,
+    "trailing_months": 6,
+    "total_trailing_commits": 360
+  },
+  "knowledge_distribution": {
+    "percentage": 50.0,
+    "multi_contributor_modules": 4,
+    "total_modules": 8
+  },
+  "mrs": {
+    "total": 27,
+    "per_engineer": 6.8,
+    "gitlab_api_used": true
+  }
+}

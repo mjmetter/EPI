@@ -6,6 +6,8 @@ products:
     repos:
       - name: repo-a
         branch: main
+      - name: repo-d
+        branch: main
   beta:
     display_name: "Beta Product"
     repos:
