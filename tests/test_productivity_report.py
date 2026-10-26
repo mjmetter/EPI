@@ -340,6 +340,27 @@ class TestLegendVisibility(unittest.TestCase):
         for metric in _mod.REPO_DETAIL_METRICS:
             self.assertNotIn(f"chart-{metric['key'].replace('_', '-')}", html)
 
+    def test_overview_leads_with_dora_and_labels_volume_as_context(self):
+        """DORA outcomes come first; volume metrics come last under a context-not-targets heading."""
+        categories = [c["label"] for c in _mod._ENGINEERING_METRIC_CATEGORIES]
+        self.assertEqual(categories[0], "Delivery (DORA)")
+        self.assertEqual(categories[-1], "Throughput — context, not targets")
+        volume = {"commits_per_engineer", "mrs_per_engineer", "features_shipped"}
+        for category in _mod._ENGINEERING_METRIC_CATEGORIES[:-1]:
+            self.assertFalse(volume & set(category["metrics"]), category["label"])
+
+        with tempfile.TemporaryDirectory() as base:
+            base_dir = Path(base)
+            (base_dir / "products" / "testprod").mkdir(parents=True)
+            (base_dir / "products" / "testprod" / "2026-01_core.json").write_text(
+                json.dumps(self._make_repo_json("core", "2026-01"))
+            )
+            (base_dir / "repos.yaml").write_text("products:\n  testprod:\n    display_name: Test Prod\n")
+            html = render_overview_page(["testprod"], {"testprod": "Test Prod"}, base_dir, ["2026-01"])
+
+        self.assertLess(html.index("Delivery (DORA)"), html.index("Throughput — context, not targets"))
+        self.assertIn("Volume is not productivity", html)
+
 
 def _make_repo_json_full(
     repo: str,

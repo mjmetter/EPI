@@ -86,7 +86,7 @@ headcount, never a per-person figure.
 - 13-month rolling window — always shows true year-over-year comparison
 - Overview:
   - Product filter checkboxes toggle chart datasets live; YoY badge per chart
-  - Engineering metrics section — DORA-scored metrics (deployment frequency, lead time, MTTR, etc.) with band indicators and month-over-month delta per product
+  - Engineering metrics section — opens with the four DORA metrics, then quality, planning and team health, each with band indicators and month-over-month delta per product; throughput charts come last, unbanded, as context
   - YoY deep-dive section — delta tables, trendlines, and residual analysis across the full archive history (not limited to 13 months)
   - AI spend stacked bar chart — LiteLLM, Cursor, and OpenAI cost by month from `ai-spend.yaml`; dual-axis active-users overlay
 - Product page: sortable repo table (commits / contributors / MRs / lines); support repos collapsed

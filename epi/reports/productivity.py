@@ -234,29 +234,32 @@ You help engineering leaders understand productivity trends across product group
 ## Dashboard structure — three tabs
 
 ### Tab 1: DORA Metrics
-Four groups of metrics, one 13-month trend chart per metric, one line per product pillar.
+Four groups of banded outcome metrics, then throughput context. One 13-month trend chart per metric,
+one line per product pillar.
 Solid lines = automated (from git). Dashed lines = manually entered (from monthly YAML — less precise).
 Charts marked "manual" in the header rely on manual input and may be incomplete.
 
-**Delivery Velocity**
-- Commits per Engineer — non-bot commits / headcount (automated)
-- MRs per Engineer — merge requests merged / headcount (automated)
+**Delivery (DORA)**
 - Deployment Frequency — deployments/month (measured by collect-dora-metrics, else manual)
-- Features Shipped — commits classified as feat/add/implement / headcount (automated)
-
-**Delivery Quality**
+- Lead Time in Days — median commit-to-production days (measured by collect-dora-metrics, else manual)
 - Change Failure Rate — % deployments rolled back or hotfixed (measured by collect-dora-metrics, else manual)
-- Post-Release Defect Rate — % features with post-release defects (manual, often missing)
+- MTTR in Hours — mean time to restore after sev1/sev2 incidents (measured by collect-dora-metrics, else manual)
+
+**Quality**
+- Post-Release Defect Rate — post-release defects / features shipped (manual, often missing)
 - Rework Rate — % commits that revert or redo recent work (automated)
 
-**Engineering Efficiency**
-- Lead Time in Days — median commit-to-production days (measured by collect-dora-metrics, else manual)
+**Planning**
 - Cycle Delivery Accuracy — % planned work delivered on time (manual, currently missing)
 
-**Engineering Health**
-- MTTR in Hours — mean time to restore after sev1/sev2 incidents (measured by collect-dora-metrics, else manual)
+**Team Health**
 - Bus Factor — min engineers whose loss halts a repo (automated)
 - Knowledge Distribution — % repos with multiple active contributors (automated)
+
+**Throughput — context, not targets** (unbanded; volume is not productivity)
+- Commits per Engineer — non-bot commits / headcount (automated)
+- MRs per Engineer — merge requests merged / headcount (automated)
+- Features Shipped — features shipped per month (manual, else unique ticket refs in commits)
 
 ### Tab 2: AI Tool Adoption
 Monthly Active Users chart showing Cursor (IDE) and LiteLLM (Claude proxy) adoption over 13 months.
@@ -265,6 +268,7 @@ Data is manually maintained in ai-spend.yaml.
 ### Tab 3: Year-over-Year
 Year-overlay charts (Jan–Dec axis, one line per calendar year) for Commits per Engineer and MRs per Engineer,
 plus delta tables showing month-by-month YoY change. Charts update when products are toggled.
+These are throughput context for seasonal capacity, not a productivity trend.
 
 ## Product groups
 Products and their repositories are defined in repos.yaml. Each product group rolls up
@@ -284,6 +288,8 @@ Commits are categorised by prefix/keyword: feature, bugfix, test, tooling, maint
 - Explain what trends mean for engineering effectiveness; suggest concrete, actionable improvements
 - Discuss teams and systems, never individuals: do not rank, compare or evaluate individual engineers.
   Per-engineer metrics are team averages (team total / headcount), not personal scores
+- Volume is not productivity: never present commits, MRs, lines or features shipped as a measure of
+  productivity or as something to increase. Use them only to explain movements in the outcome metrics
 - Be concise — 2–4 sentences unless more detail is requested
 - You are read-only — you cannot modify any data"""
 
@@ -1580,54 +1586,58 @@ def _render_health_section(health: dict[str, Any], total_commits: int = 0) -> st
 # ─── ENGINEERING METRICS SECTION ─────────────────────────────────────────────
 
 # Categories and their metrics, in display order.
+# DORA outcomes lead; volume metrics come last, labelled as context.
 _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
     {
-        "label": "Delivery Velocity",
-        "metrics": ["commits_per_engineer", "mrs_per_engineer", "deployment_frequency", "features_shipped"],
+        "label": "Delivery (DORA)",
+        "metrics": ["deployment_frequency", "lead_time_days", "change_failure_rate", "mttr_hours"],
     },
     {
-        "label": "Delivery Quality",
-        "metrics": ["change_failure_rate", "post_release_defect_rate", "rework_rate"],
+        "label": "Quality",
+        "metrics": ["post_release_defect_rate", "rework_rate"],
     },
     {
-        "label": "Engineering Efficiency",
-        "metrics": ["lead_time_days", "cycle_delivery_accuracy"],
+        "label": "Planning",
+        "metrics": ["cycle_delivery_accuracy"],
     },
     {
-        "label": "Engineering Health",
-        "metrics": ["mttr_hours", "bus_factor", "knowledge_distribution"],
+        "label": "Team Health",
+        "metrics": ["bus_factor", "knowledge_distribution"],
+    },
+    {
+        "label": "Throughput — context, not targets",
+        "metrics": ["commits_per_engineer", "mrs_per_engineer", "features_shipped"],
     },
 ]
 
 # Info tooltips for each category header — explain scope and missing data.
 _CATEGORY_DESCRIPTIONS: dict[str, str] = {
-    "Delivery Velocity": (
-        "<strong>How fast the team ships.</strong> "
-        "Commits/Engineer and MRs/Engineer are collected automatically from Git. "
-        "Features Shipped is derived from commit classification (feat/add/implement prefixes). "
-        "Deployment Frequency is measured from deployment events by collect-dora-metrics, "
-        "or entered manually in the monthly YAML — it will show &#8212; without either."
+    "Delivery (DORA)": (
+        "<strong>How fast and how safely the team delivers to production.</strong> "
+        "The four DORA metrics. collect-dora-metrics measures them from deployment and incident events "
+        "(deployment frequency, median commit-to-deploy lead time, rollback/hotfix change failure rate, "
+        "sev1/sev2 MTTR); otherwise they are entered manually in the monthly YAML. "
+        "Each shows &#8212; without either."
     ),
-    "Delivery Quality": (
+    "Quality": (
         "<strong>How reliable the output is.</strong> "
         "Rework Rate is automated (reverts and fix-commits). "
-        "Change Failure Rate is measured from rollbacks and hotfix deployments by collect-dora-metrics, "
-        "or entered manually. Post-Release Defect Rate requires manual input from release defect logs. "
-        "Either shows &#8212; until its data is available. "
-        "<strong>Currently missing for most products:</strong> Post-Release Defect Rate."
+        "Post-Release Defect Rate requires manual input from release defect logs and shows &#8212; until "
+        "it is available."
     ),
-    "Engineering Efficiency": (
-        "<strong>How smoothly work flows from commit to production.</strong> "
-        "Lead Time in Days is measured by collect-dora-metrics (median time from commit to the "
-        "deployment that shipped it), or entered manually. Cycle Delivery Accuracy requires manual "
-        "input from sprint planning data. Either shows &#8212; until its data is available."
+    "Planning": (
+        "<strong>How predictable delivery is.</strong> "
+        "Cycle Delivery Accuracy requires manual input from sprint planning data and shows &#8212; until "
+        "it is available."
     ),
-    "Engineering Health": (
+    "Team Health": (
         "<strong>Team sustainability and resilience.</strong> "
-        "Bus Factor and Knowledge Distribution are automated from Git "
-        "(contributor spread across repos). "
-        "MTTR (Mean Time to Restore) is measured from incident open/resolve events by "
-        "collect-dora-metrics, or entered manually, and shows &#8212; without either."
+        "Bus Factor and Knowledge Distribution are automated from Git (contributor spread across repos)."
+    ),
+    "Throughput — context, not targets": (
+        "<strong>Volume is not productivity.</strong> "
+        "These show capacity shifts (e.g. after a reorg or a tooling change) and help explain movements in "
+        "the metrics above. They are team totals divided by headcount, carry no band, and are never targets."
     ),
 }
 
@@ -1650,16 +1660,19 @@ _METRIC_DISPLAY_LABELS: dict[str, str] = {
 
 # One-sentence descriptions shown in the info tooltip on each metric chart.
 _METRIC_DESCRIPTIONS: dict[str, str] = {
-    "commits_per_engineer": "Non-bot commits per active engineer per month — measures raw coding velocity.",
+    "commits_per_engineer": "Non-bot commits per active engineer per month — context only, not a target.",
     "deployment_frequency": "How often the team ships to production per month — a core DORA lead indicator.",
-    "mrs_per_engineer": "Merge requests merged per active engineer per month — measures delivery cadence.",
-    "features_shipped": "Commits classified as feature work (feat/add/implement) per engineer per month.",
+    "mrs_per_engineer": "Merge requests merged per active engineer per month — context only, not a target.",
+    "features_shipped": (
+        "Features shipped per month (manual input, else unique ticket refs in commits) — "
+        "context only, and the denominator of the post-release defect rate."
+    ),
     "commit_intentionality": (
         "% of commits with a clear intent prefix (feature, bugfix, test) — "
         "higher means more deliberate, purposeful work."
     ),
     "change_failure_rate": "% of deployments that cause an incident or rollback — lower is better.",
-    "post_release_defect_rate": "% of features with defects reported after release — lower is better.",
+    "post_release_defect_rate": "Defects reported after release / features shipped — lower is better.",
     "rework_rate": "% of commits that revert, fix, or redo recent work — lower indicates higher first-time quality.",
     "lead_time_days": "Average days from commit to production deployment — lower means faster flow.",
     "cycle_delivery_accuracy": (
@@ -1801,7 +1814,8 @@ def _render_engineering_metrics_section(
     html_parts.append(
         '<p style=\'font-family:"Barlow",sans-serif;font-size:0.82rem;color:var(--muted);'
         "margin-bottom:24px;line-height:1.55'>DORA-aligned metrics across all products. "
-        "Dashed horizontal lines mark band boundaries (Concerning / Acceptable / Happy / Elite).</p>"
+        "Dashed horizontal lines mark band boundaries (Concerning / Acceptable / Happy / Elite). "
+        "Throughput metrics come last as unbanded context — volume is not productivity.</p>"
     )
 
     for category in _ENGINEERING_METRIC_CATEGORIES:
@@ -2145,7 +2159,8 @@ def render_overview_page(
     yoy_intro = (
         '<p style=\'font-family:"Barlow",sans-serif;font-size:0.82rem;color:var(--muted);'
         "margin:16px 0 24px;line-height:1.55'>Each line represents one calendar year (Jan–Dec axis). "
-        "The dashed grey line shows the seasonal baseline (average across all years).</p>"
+        "The dashed grey line shows the seasonal baseline (average across all years). "
+        "These throughput charts show seasonal capacity as context, not targets.</p>"
     )
 
     # Per-product per-year series — embedded as JS for client-side YoY recomputation
