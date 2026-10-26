@@ -2,6 +2,8 @@
 
 Engineering Productivity Index — DORA-aligned metrics collection, scoring, and reporting that helps engineering teams see how they deliver and where to improve.
 
+> Extracted from internal work at Bloomreach and published with permission; pre-release history squashed for confidentiality.
+
 ## Recommended use
 
 EPI is built for **team-level, per-metric improvement**, not for judging people.
