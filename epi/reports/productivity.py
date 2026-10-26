@@ -882,7 +882,7 @@ def _build_prod_chat_context(page_type: str, **kwargs: Any) -> str:
             git_series: dict[str, list[float | None]] = {}
             for metric in OVERVIEW_METRICS:
                 git_series[metric["key"]] = [product_metrics.get((product, m), {}).get(metric["key"]) for m in months]
-            # Latest month scored metrics (all 11 DORA metrics)
+            # Latest month banded metrics plus unbanded throughput context
             latest_scored: dict[str, float | None] = {}
             if months:
                 latest_scored = scored_metrics.get((product, months[-1]), {})
@@ -1746,7 +1746,7 @@ def _render_engineering_metrics_section(
     Returns (html_string, scored_cache) so the caller can reuse scored values
     (e.g. for the chat context) without repeating file reads.
     """
-    from epi.scoring import METRIC_BANDS, score_product  # local import — keep deps minimal
+    from epi.scoring import CONTEXT_METRICS, METRIC_BANDS, score_product  # local import — keep deps minimal
 
     if not products or not months:
         return "", {}
@@ -1779,7 +1779,8 @@ def _render_engineering_metrics_section(
                 continue
             try:
                 result = score_product(product, month, base_dir, repos_config=repos_config)
-                raw = result.get("metrics", {})
+                # Volume metrics come back unbanded under context_metrics; chart both
+                raw = {**result.get("metrics", {}), **result.get("context_metrics", {})}
                 scored_cache[product, month] = {k: v.get("value") for k, v in raw.items()}
                 for k, v in raw.items():
                     if v.get("is_manual"):
@@ -1826,7 +1827,7 @@ def _render_engineering_metrics_section(
         for metric_name in cat_metrics:
             # commits_per_engineer comes from git metrics (product_metrics), not the scoring system
             is_git_metric = metric_name == "commits_per_engineer"
-            if not is_git_metric and metric_name not in METRIC_BANDS:
+            if not is_git_metric and metric_name not in METRIC_BANDS and metric_name not in CONTEXT_METRICS:
                 continue
 
             metric_label = _METRIC_DISPLAY_LABELS.get(metric_name, metric_name.replace("_", " ").title())

@@ -29,25 +29,6 @@ METRIC_BANDS = {
             {"name": "Elite", "min_val": 8, "max_val": 20, "min_score": 90, "max_score": 100},
         ],
     },
-    "mrs_per_engineer": {
-        "direction": "higher",
-        "bands": [
-            {"name": "Concerning", "min_val": 0, "max_val": 2, "min_score": 0, "max_score": 49},
-            {"name": "Acceptable", "min_val": 2, "max_val": 4, "min_score": 50, "max_score": 69},
-            {"name": "Happy", "min_val": 4, "max_val": 8, "min_score": 70, "max_score": 89},
-            {"name": "Elite", "min_val": 8, "max_val": 16, "min_score": 90, "max_score": 100},
-        ],
-    },
-    "features_shipped": {
-        # Trend metric — scored as count, but thresholds are product-relative
-        "direction": "higher",
-        "bands": [
-            {"name": "Concerning", "min_val": 0, "max_val": 5, "min_score": 0, "max_score": 49},
-            {"name": "Acceptable", "min_val": 5, "max_val": 15, "min_score": 50, "max_score": 69},
-            {"name": "Happy", "min_val": 15, "max_val": 30, "min_score": 70, "max_score": 89},
-            {"name": "Elite", "min_val": 30, "max_val": 60, "min_score": 90, "max_score": 100},
-        ],
-    },
     # Delivery Quality
     "change_failure_rate": {
         "direction": "lower",  # Lower is better
@@ -136,6 +117,12 @@ METRIC_BANDS = {
         ],
     },
 }
+
+
+# Volume metrics, reported as context only. Volume is not productivity: these
+# explain movements in the banded metrics above but are never scored or banded.
+# features_shipped is still extracted because post_release_defect_rate divides by it.
+CONTEXT_METRICS: tuple[str, ...] = ("mrs_per_engineer", "features_shipped")
 
 
 # ─── BOT DETECTION ────────────────────────────────────────────────────────────
@@ -692,9 +679,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
 
         inputs = _MEASURED_INPUTS.get(metric_name)
         is_measured = inputs is not None and inputs <= measured_fields
-        is_manual = (metric_name in _MANUAL_SOURCE_METRICS and not is_measured) or (
-            metric_name == "features_shipped" and manual_data.get("features_shipped") is not None
-        )
+        is_manual = metric_name in _MANUAL_SOURCE_METRICS and not is_measured
 
         metrics_out[metric_name] = {
             "value": value,
@@ -706,11 +691,24 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
             "is_manual": is_manual,
         }
 
+    # Volume metrics: value and previous value only — no score, band or direction.
+    context_out: dict[str, dict[str, Any]] = {}
+    for metric_name in CONTEXT_METRICS:
+        value = metric_values.get(metric_name)
+        if value is None:
+            continue
+        context_out[metric_name] = {
+            "value": value,
+            "prev_value": prev_metric_values.get(metric_name),
+            "is_manual": metric_name == "features_shipped" and manual_data.get("features_shipped") is not None,
+        }
+
     return {
         "product": product,
         "display_name": display_name,
         "month": month,
         "metrics": metrics_out,
+        "context_metrics": context_out,
         "raw_metrics": metric_values,
         "cycle_info": {
             "cycle": manual_data.get("cycle"),
@@ -836,6 +834,21 @@ def generate_product_report(result: dict) -> str:
 
     lines.append("")
 
+    context = p.get("context_metrics", {})
+    if context:
+        lines.append("## Throughput Context")
+        lines.append("")
+        lines.append("Volume is not productivity. Shown for context only — not scored, not a target.")
+        lines.append("")
+        lines.append("| Metric | Value | Previous |")
+        lines.append("|--------|-------|----------|")
+        for metric_name, m in context.items():
+            display = metric_name.replace("_", " ").title()
+            val_str = _metric_value_str(metric_name, m.get("value"))
+            prev_str = _metric_value_str(metric_name, m.get("prev_value"))
+            lines.append(f"| {display} | {val_str} | {prev_str} |")
+        lines.append("")
+
     # Cycle info if available
     ci = p.get("cycle_info", {})
     if ci.get("cycle") or ci.get("committed"):
@@ -894,8 +907,6 @@ def generate_board_report(results: list, month: str) -> str:
     # Build header
     short_names = {
         "deployment_frequency": "Deploy Freq",
-        "mrs_per_engineer": "MRs/Eng",
-        "features_shipped": "Features",
         "commit_intentionality": "Intentionality",
         "change_failure_rate": "CFR",
         "post_release_defect_rate": "Defect Rate",

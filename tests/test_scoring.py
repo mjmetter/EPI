@@ -6,6 +6,7 @@ from pathlib import Path
 from epi.bot import is_bot
 from epi.config import load_repos_config
 from epi.scoring import (
+    CONTEXT_METRICS,
     METRIC_BANDS,
     _previous_month,
     extract_metric_values,
@@ -59,8 +60,8 @@ class TestScoreMetric(unittest.TestCase):
         self.assertEqual(result["band"], "Unknown")
 
     def test_interpolation_midpoint(self):
-        # mrs_per_engineer Happy band: 4-8, scores 70-89
-        result = score_metric("mrs_per_engineer", 6)
+        # deployment_frequency Happy band: 4-8, scores 70-89
+        result = score_metric("deployment_frequency", 6)
         self.assertEqual(result["band"], "Happy")
         self.assertGreater(result["score"], 75)
         self.assertLess(result["score"], 85)
@@ -113,6 +114,30 @@ class TestScoreProduct(unittest.TestCase):
         raw = result.get("raw_metrics", {})
         self.assertIsNotNone(raw.get("mrs_per_engineer"))
         self.assertIsNotNone(raw.get("rework_rate"))
+
+    def test_volume_metrics_are_context_not_scored(self):
+        """Volume metrics are reported unbanded under context_metrics, never in metrics."""
+        result = score_product("alpha", "2025-12", FIXTURES, self.repos_config)
+        for key in CONTEXT_METRICS:
+            self.assertNotIn(key, METRIC_BANDS)
+            self.assertNotIn(key, result["metrics"])
+        context = result["context_metrics"]
+        self.assertIn("mrs_per_engineer", context)
+        self.assertIn("features_shipped", context)
+        for m in context.values():
+            self.assertNotIn("band", m)
+            self.assertNotIn("score", m)
+        # features_shipped is still the denominator of the (banded) defect rate
+        self.assertIn("post_release_defect_rate", result["metrics"])
+
+    def test_product_report_labels_volume_as_context(self):
+        result = score_product("alpha", "2025-12", FIXTURES, self.repos_config)
+        md = generate_product_report(result)
+        self.assertIn("## Throughput Context", md)
+        self.assertIn("Volume is not productivity", md)
+        legend = md.split("## Band Thresholds", 1)[1]
+        self.assertNotIn("Mrs Per Engineer", legend)
+        self.assertNotIn("Features Shipped", legend)
 
     def test_score_product_prev_month_comparison(self):
         """Alpha has 2025-11 per-repo data; metrics should have prev_value and prev_band populated."""
@@ -176,7 +201,6 @@ class TestScoreProduct(unittest.TestCase):
         metrics = result["metrics"]
         expected_keys = {
             "deployment_frequency",
-            "mrs_per_engineer",
             "rework_rate",
             "bus_factor",
             "knowledge_distribution",

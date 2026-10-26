@@ -4,6 +4,8 @@ This document records the rationale behind the EPI metric definitions, band thre
 
 > **Apr 2026:** The composite EPI score (0–100, computed by combining 13 metrics through 4 weighted components) was retired. The `score-epi` pipeline now returns per-metric results — each metric's value, band, and month-over-month change is reported individually. No single number collapses the nuance. The band thresholds and scoring mechanics below are unchanged.
 
+> **Oct 2026:** MRs per engineer and features shipped are no longer banded. Volume is not productivity: a band such as "Elite" on a count turns it into a target, and counts rise with refactors, AI-generated code and small-commit habits regardless of outcomes. Both are still computed and reported under `score_product()["context_metrics"]` as unbanded context. Features shipped remains the denominator of post-release defect rate.
+
 ---
 
 ## Band thresholds
@@ -13,8 +15,6 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 | Metric | Concerning | Acceptable | Happy | Elite |
 |---|---|---|---|---|
 | Deployment frequency (releases/month) | < 1 | 1–4 | 4–8 | ≥ 8 |
-| MRs per engineer (per month) | < 2 | 2–4 | 4–8 | ≥ 8 |
-| Features shipped (per month) | < 5 | 5–15 | 15–30 | ≥ 30 |
 | Commit intentionality (%) | < 25% | 25–40% | 40–55% | ≥ 55% |
 | Change failure rate (%) | > 30% | 15–30% | 5–15% | < 5% |
 | Post-release defect rate (%) | > 35% | 20–35% | 10–20% | < 10% |
@@ -27,7 +27,7 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 
 **Threshold sources:**
 - **Deployment frequency, lead time, CFR, MTTR**: aligned with DORA 2024 industry benchmarks (elite performers ship multiple times per day; we use monthly granularity so bands are compressed accordingly).
-- **MRs per engineer, rework rate**: calibrated from 14 months of real-world git data across four product groups.
+- **Rework rate**: calibrated from 14 months of real-world git data across four product groups.
 - **Commit intentionality**: pre-AI baseline from the same 14-month dataset. Bands are expected to shift upward as AI adoption matures — Elite threshold of 55% reflects early-AI maturity, not a ceiling.
 - **Cycle delivery accuracy**: 85% Elite threshold is intentionally demanding. Teams that routinely hit 85%+ have genuinely reliable sprint forecasting; 70–85% (Happy) reflects normal healthy variance.
 - **Bus factor, knowledge distribution**: set from first principles. A bus factor of 1 is objectively a risk regardless of team size; Elite (≥ 4) represents a team where knowledge loss from any individual departure is manageable.
@@ -50,10 +50,11 @@ These groupings informed the former component weights (retired in Apr 2026). The
 
 | Group | Metrics |
 |---|---|
-| Delivery Velocity | Deployment frequency, MRs per engineer, Features shipped, Commit intentionality |
+| Delivery Velocity | Deployment frequency, Commit intentionality |
 | Delivery Quality | Change failure rate, Post-release defect rate, Rework rate |
 | Engineering Efficiency | Lead time, Cycle delivery accuracy |
 | Engineering Health | MTTR, Bus factor, Knowledge distribution |
+| Throughput context (unbanded) | MRs per engineer, Features shipped |
 
 ---
 
@@ -65,3 +66,4 @@ These groupings informed the former component weights (retired in Apr 2026). The
 | Mar 2026 | Added `commit_intentionality` to Delivery Velocity; rebalanced sub-weights | AI adoption is changing commit patterns; raw MR/commit volume is no longer sufficient as a velocity proxy |
 | Apr 2026 | This document created | Recurring stakeholder questions about weight rationale |
 | Apr 2026 | Composite EPI score retired; per-metric output only | Stakeholders wanted metric-level transparency instead of a single collapsed number |
+| Oct 2026 | MRs per engineer and features shipped unbanded; moved to `context_metrics` | Volume is not productivity — banding a count makes it a target |

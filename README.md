@@ -308,7 +308,9 @@ collect-dora-metrics --product app_a --month 2026-03 [--dry-run]
 
 ### EPI Scoring (`score-epi`)
 
-Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 12 metrics cover velocity (deployment frequency, MRs per engineer, features shipped, commit intentionality), quality (change failure rate, post-release defect rate, rework rate), efficiency (lead time, cycle delivery accuracy), and health (MTTR, bus factor, knowledge distribution).
+Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 10 scored metrics cover delivery (deployment frequency, lead time, commit intentionality), quality (change failure rate, post-release defect rate, rework rate), planning (cycle delivery accuracy), and health (MTTR, bus factor, knowledge distribution).
+
+Volume metrics (MRs per engineer, features shipped) are reported alongside as unbanded context: they get no score or band, so they can't become targets.
 
 Band thresholds: **Elite** 90–100 · **Happy** 70–89 · **Acceptable** 50–69 · **Concerning** 0–49
 
