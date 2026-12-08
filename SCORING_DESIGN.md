@@ -17,7 +17,6 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 | Deployment frequency (releases/month) | < 1 | 1–4 | 4–8 | ≥ 8 |
 | Change failure rate (%) | > 30% | 15–30% | 5–15% | < 5% |
 | Post-release defect rate (%) | > 35% | 20–35% | 10–20% | < 10% |
-| Rework rate (%) | > 35% | 25–35% | 15–25% | < 15% |
 | Lead time (days) | > 21 | 7–21 | 3–7 | < 3 |
 | Time to restore, median (hours) | > 12h | 4–12h | 1–4h | < 1h |
 | Bus factor | ≤ 1 | 2 | 3 | ≥ 4 |
@@ -25,7 +24,6 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 
 **Threshold sources:**
 - **Deployment frequency, lead time, CFR, time to restore**: aligned with DORA 2024 industry benchmarks (elite performers ship multiple times per day; we use monthly granularity so bands are compressed accordingly).
-- **Rework rate**: calibrated from 14 months of real-world git data across four product groups.
 - **Bus factor, knowledge distribution**: set from first principles. A bus factor of 1 is objectively a risk regardless of team size; Elite (≥ 4) represents a team where knowledge loss from any individual departure is manageable.
 
 ---
@@ -35,6 +33,8 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 **Linear interpolation:** scores within a band are interpolated linearly between the band's min and max score. A metric at the midpoint of the Happy band scores ~79, not 70 or 89.
 
 **Confidence weighting (extract_metric_values):** metrics with small sample sizes (e.g., cycle_delivery_accuracy with only 3 committed items gets confidence 3/15 = 0.2) have their effective weight reduced. This is recorded in the raw metrics output for transparency but no longer affects a composite score — it exists as an audit trail.
+
+**Bug-fix share is not banded, and is no longer called rework rate.** The old `rework_rate` (bugfix commits / feature + bugfix commits) was a count of commits classified as bugfix, not DORA's deployment rework rate (unplanned deployments to fix a user-facing problem), which EPI does not measure. The metric is now `bugfix_share`, reported under `context_metrics`; its band is retired, so the "calibrated from 14 months of git data" line went with it. Files that still carry `rework_rate` are read as `bugfix_share`.
 
 **Commit intentionality is not banded.** It comes from commit-message classification, and AI tools write tidy commit messages for free, so a band would reward message style, not work. It is still computed (per product and per repo) and charted with its trend, under `context_metrics`.
 
@@ -53,10 +53,10 @@ These groupings informed the former component weights (retired in Apr 2026). The
 | Group | Metrics |
 |---|---|
 | Delivery Velocity | Deployment frequency |
-| Delivery Quality | Change failure rate, Post-release defect rate, Rework rate |
+| Delivery Quality | Change failure rate, Post-release defect rate |
 | Engineering Efficiency | Lead time |
 | Engineering Health | Time to restore (median), Bus factor, Knowledge distribution |
-| Context (unbanded) | MRs per engineer, Features shipped, Longest restore, Cycle delivery accuracy, Commit intentionality |
+| Context (unbanded) | MRs per engineer, Features shipped, Longest restore, Cycle delivery accuracy, Commit intentionality, Bug-fix share |
 
 ---
 
@@ -69,6 +69,7 @@ These groupings informed the former component weights (retired in Apr 2026). The
 | Apr 2026 | This document created | Recurring stakeholder questions about weight rationale |
 | Apr 2026 | Composite EPI score retired; per-metric output only | Stakeholders wanted metric-level transparency instead of a single collapsed number |
 | Oct 2026 | MRs per engineer and features shipped unbanded; moved to `context_metrics` | Volume is not productivity — banding a count makes it a target |
+| Dec 2026 | `rework_rate` renamed `bugfix_share` and unbanded; moved to `context_metrics` | It is not DORA's rework rate, and a share of bugfix commits is not a quality score |
 | Dec 2026 | Commit intentionality unbanded; moved to `context_metrics` | AI tools write tidy commit messages for free, so a band rewards message style |
 | Dec 2026 | Cycle delivery accuracy unbanded; moved to `context_metrics` | A band on planning accuracy rewards committing to less |
 | Dec 2026 | MTTR (mean) replaced by time to restore (median), `restore_time_median_hours`; longest restore added as unbanded `restore_time_max_hours` | A mean of skewed restore times is decided by one incident; thresholds unchanged |

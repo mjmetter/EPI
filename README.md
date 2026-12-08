@@ -66,7 +66,6 @@ These are the metrics EPI scores, each with its own band and trend:
 | Lead Time | Median time from commit to the deployment that shipped it (DORA) |
 | Change Failure Rate | % of deployments that were a rollback or hotfix (DORA) |
 | Time to Restore (median) | Median time to restore after a sev1/sev2 incident. Counts all sev1/sev2 incidents, broader than DORA's failed deployment recovery time |
-| Rework Rate | bugfix commits / (feature + bugfix commits) |
 | Post-Release Defect Rate | defects reported after release / features shipped |
 
 Team health (bus factor, knowledge distribution) is scored the same way. See
@@ -86,6 +85,14 @@ so the number stands on its own and says nothing about whether the plan was a go
 Commit intentionality (% of commits classified as feature, bugfix or test) comes from
 commit-message classification. AI tools write tidy commit messages for free, so a band
 would reward message style, not work. It is charted with its trend and has no band.
+
+| Metric | Definition |
+|--------|-----------|
+| Commit Intentionality | (feature + bugfix + test commits) / all commits |
+| Bug-fix Share | bugfix commits / (feature + bugfix commits) |
+
+Bug-fix share is commit-based. It is not DORA's deployment rework rate (unplanned
+deployments to fix a user-facing problem), which EPI does not measure.
 
 ### Throughput: context, not targets
 
@@ -264,7 +271,7 @@ outcome metrics, not measures of productivity in themselves.
 | Lines Changed | Added / removed |
 | Focus Score | % commits changing < 50 lines |
 | Commit Classification | feature / bugfix / test / tooling / maintenance / docs |
-| Rework Rate | bugfix / (feature + bugfix) |
+| Bug-fix Share | bugfix / (feature + bugfix) commits; commit-based, not DORA's deployment rework rate (unplanned deployments to fix a user-facing problem), which EPI does not measure |
 | Bus Factor | Min contributors covering 80% of commits (trailing 6mo) |
 | Knowledge Distribution | % modules touched by >1 contributor (trailing 6mo) |
 
@@ -327,9 +334,9 @@ collect-dora-metrics --product app_a --month 2026-03 [--dry-run]
 
 ### EPI Scoring (`score-epi`)
 
-Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 8 scored metrics cover delivery (deployment frequency, lead time), quality (change failure rate, post-release defect rate, rework rate), and health (time to restore, bus factor, knowledge distribution).
+Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 7 scored metrics cover delivery (deployment frequency, lead time), quality (change failure rate, post-release defect rate), and health (time to restore, bus factor, knowledge distribution).
 
-Volume metrics (MRs per engineer, features shipped), commit intentionality (% of commits classified as feature, bugfix or test), cycle delivery accuracy and the longest restore of the month are reported alongside as unbanded context: they get no score or band, so they can't become targets.
+Volume metrics (MRs per engineer, features shipped), commit intentionality (% of commits classified as feature, bugfix or test), bug-fix share, cycle delivery accuracy and the longest restore of the month are reported alongside as unbanded context: they get no score or band, so they can't become targets.
 
 Band thresholds: **Elite** 90–100 · **Happy** 70–89 · **Acceptable** 50–69 · **Concerning** 0–49
 

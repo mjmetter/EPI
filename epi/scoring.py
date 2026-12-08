@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from epi.bot import is_bot
+from epi.collectors.git_metrics import compute_bugfix_share
 from epi.config import load_repos_config
 
 # ─── EPI BAND DEFINITIONS ─────────────────────────────────────────────────────
@@ -45,15 +46,6 @@ METRIC_BANDS = {
             {"name": "Elite", "min_val": 0, "max_val": 10, "min_score": 90, "max_score": 100},
             {"name": "Happy", "min_val": 10, "max_val": 20, "min_score": 70, "max_score": 89},
             {"name": "Acceptable", "min_val": 20, "max_val": 35, "min_score": 50, "max_score": 69},
-            {"name": "Concerning", "min_val": 35, "max_val": 100, "min_score": 0, "max_score": 49},
-        ],
-    },
-    "rework_rate": {
-        "direction": "lower",
-        "bands": [
-            {"name": "Elite", "min_val": 0, "max_val": 15, "min_score": 90, "max_score": 100},
-            {"name": "Happy", "min_val": 15, "max_val": 25, "min_score": 70, "max_score": 89},
-            {"name": "Acceptable", "min_val": 25, "max_val": 35, "min_score": 50, "max_score": 69},
             {"name": "Concerning", "min_val": 35, "max_val": 100, "min_score": 0, "max_score": 49},
         ],
     },
@@ -100,7 +92,8 @@ METRIC_BANDS = {
 
 # Metrics reported as context only: volume (volume is not productivity), the longest
 # restore of the month, planning accuracy (a band rewards committing to less) and commit
-# intentionality (AI tools write tidy commit messages for free). They explain movements
+# intentionality (AI tools write tidy commit messages for free) and bug-fix share (a share of
+# commits, not DORA's deployment rework rate). They explain movements
 # in the banded metrics above but are never scored or banded. features_shipped is still
 # extracted because post_release_defect_rate divides by it.
 CONTEXT_METRICS: tuple[str, ...] = (
@@ -109,6 +102,7 @@ CONTEXT_METRICS: tuple[str, ...] = (
     "restore_time_max_hours",
     "cycle_delivery_accuracy",
     "commit_intentionality",
+    "bugfix_share",
 )
 
 
@@ -152,6 +146,7 @@ def _is_manual(metric_name: str, manual_data: dict, measured_fields: set[str]) -
 METRIC_LABELS: dict[str, str] = {
     "restore_time_median_hours": "Time to restore (median)",
     "restore_time_max_hours": "Longest restore",
+    "bugfix_share": "Bug-fix share",
 }
 
 
@@ -346,15 +341,8 @@ def load_git_metrics(product_dir: Path, month: str) -> dict:
     aggregated["mrs"]["per_engineer"] = round(mrs / active, 1) if active > 0 else 0.0
     aggregated["mrs"]["per_engineer_human"] = round(mrs / active_human, 1) if active_human > 0 else 0.0
 
-    # Rework rate — always use commit-level classification
-    cc = aggregated["commit_classification"]
-    fb = cc["feature"] + cc["bugfix"]
-    aggregated["rework_rate"] = {
-        "percentage": round(cc["bugfix"] / fb * 100, 1) if fb > 0 else 0.0,
-        "bugfix_count": cc["bugfix"],
-        "feature_plus_bugfix": fb,
-        "source": "commit",
-    }
+    # Bug-fix share — always use commit-level classification
+    aggregated["bugfix_share"] = compute_bugfix_share(aggregated["commit_classification"])
 
     # Knowledge distribution percentage
     kd = aggregated["knowledge_distribution"]
@@ -466,8 +454,9 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
         # Also store the all-inclusive value for dual display
         metrics["mrs_per_engineer_all"] = round(mrs_total / active_all, 1) if active_all > 0 else None
 
-        rr = git_data.get("rework_rate", {})
-        metrics["rework_rate"] = rr.get("percentage", 0.0) if rr.get("feature_plus_bugfix", 0) > 0 else None
+        # rework_rate is the legacy key (aggregated files written before the rename)
+        share = git_data.get("bugfix_share", git_data.get("rework_rate", {}))
+        metrics["bugfix_share"] = share.get("percentage", 0.0) if share.get("feature_plus_bugfix", 0) > 0 else None
 
         bf = git_data.get("bus_factor", {})
         metrics["bus_factor"] = bf.get("value", 0) if bf.get("total_trailing_commits", 0) > 0 else None
@@ -484,7 +473,7 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
             metrics["commit_intentionality"] = None
     else:
         metrics["mrs_per_engineer"] = None
-        metrics["rework_rate"] = None
+        metrics["bugfix_share"] = None
         metrics["bus_factor"] = None
         metrics["knowledge_distribution"] = None
         metrics["commit_intentionality"] = None
@@ -529,8 +518,8 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
         mrs_total = mrs_data.get("total", 0)
 
         classification = data.get("commit_classification", {})
-        rework_fb = classification.get("feature", 0) + classification.get("bugfix", 0)
-        rework_pct = round(classification.get("bugfix", 0) / rework_fb * 100, 1) if rework_fb > 0 else 0.0
+        bugfix_share = compute_bugfix_share(classification)
+        share_fb = bugfix_share["feature_plus_bugfix"]
 
         bus_data = data.get("bus_factor", {})
         bus_value = bus_data.get("value", 0)
@@ -547,8 +536,6 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
 
         # Score band-scoreable metrics
         scored_metrics = {}
-        if rework_fb > 0:
-            scored_metrics["rework_rate"] = score_metric("rework_rate", rework_pct)
         if bus_trailing > 0 and bus_value > 0:
             scored_metrics["bus_factor"] = score_metric("bus_factor", bus_value)
         if kd_modules > 0:
@@ -594,7 +581,7 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
             "bot_accounts": bot_accounts,
             "per_contributor": per_contributor,
             "mrs": mrs_total,
-            "rework_rate": rework_pct if rework_fb > 0 else None,
+            "bugfix_share": bugfix_share["percentage"] if share_fb > 0 else None,
             "bus_factor": bus_value if bus_trailing > 0 else None,
             "knowledge_distribution": kd_pct if kd_modules > 0 else None,
             "focus_score": focus_pct,
@@ -767,7 +754,7 @@ _PERCENT_METRICS: frozenset[str] = frozenset(
     {
         "change_failure_rate",
         "post_release_defect_rate",
-        "rework_rate",
+        "bugfix_share",
         "cycle_delivery_accuracy",
         "commit_intentionality",
         "knowledge_distribution",
@@ -931,7 +918,6 @@ def generate_board_report(results: list, month: str) -> str:
         "deployment_frequency": "Deploy Freq",
         "change_failure_rate": "CFR",
         "post_release_defect_rate": "Defect Rate",
-        "rework_rate": "Rework",
         "lead_time_days": "Lead Time",
         "restore_time_median_hours": "Restore (med.)",
         "bus_factor": "Bus Factor",

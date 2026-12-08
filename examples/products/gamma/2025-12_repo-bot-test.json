@@ -33,7 +33,7 @@
     "feature": 40, "bugfix": 15, "test": 15, "tooling": 10,
     "maintenance": 10, "docs": 5, "other": 5
   },
-  "rework_rate": {
+  "bugfix_share": {
     "percentage": 27.3,
     "bugfix_count": 15,
     "feature_plus_bugfix": 55

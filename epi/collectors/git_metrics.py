@@ -12,7 +12,7 @@ Outputs JSON with all automatable git metrics:
   3. Unique tickets (regex on commit messages)
   4. Lines added/removed
   5. Focus score (% commits < 50 lines changed)
-  6. Commit classification + rework rate
+  6. Commit classification + bug-fix share
   7. Bus factor + knowledge distribution (trailing 6 months)
 
 When using --product mode, reads repos.yaml for repo paths, branches, and
@@ -35,6 +35,7 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -325,6 +326,22 @@ def classify_commits(
             classes["other"] += 1
 
     return classes
+
+
+def compute_bugfix_share(classification: dict[str, int]) -> dict[str, Any]:
+    """Share of bugfix commits among feature + bugfix commits, from a commit classification.
+
+    Not DORA's deployment rework rate (unplanned deployments to fix a user-facing problem);
+    it is a plain count of commits classified as bugfix. Context only, never banded.
+    """
+    bugfix = classification.get("bugfix", 0)
+    feature_plus_bugfix = classification.get("feature", 0) + bugfix
+    return {
+        "percentage": round(bugfix / feature_plus_bugfix * 100, 1) if feature_plus_bugfix > 0 else 0.0,
+        "bugfix_count": bugfix,
+        "feature_plus_bugfix": feature_plus_bugfix,
+        "source": "commit",
+    }
 
 
 def classify_mrs(titles: list[str], ticket_types: dict[str, str] | None = None) -> dict[str, int]:
@@ -619,20 +636,20 @@ def collect_single_repo(
     classification = classify_commits(all_commits, ticket_types=ticket_types or None)
     print(f"  Classification: {classification}", file=sys.stderr)
 
-    # 8. MR classification (informational — kept for detail page, not used for rework_rate)
+    # 8. MR classification (informational — kept for detail page, not used for bugfix_share)
     mr_classification = None
     if mrs.get("gitlab_api_used") and mrs.get("titles"):
         mr_titles: list[str] = mrs["titles"]  # type: ignore[assignment]
         mr_classification = classify_mrs(mr_titles, ticket_types=ticket_types or None)
         print(f"  MR classification: {mr_classification}", file=sys.stderr)
 
-    # Rework rate — always commit-level
-    fb = classification["feature"] + classification["bugfix"]
-    rework_pct = round(classification["bugfix"] / fb * 100, 1) if fb > 0 else 0.0
-    rework_source = "commit"
-    rework_fb = fb
-    rework_bugfix = classification["bugfix"]
-    print(f"  Rework rate: {rework_pct}% (commit-level, {classification['bugfix']}/{fb})", file=sys.stderr)
+    # Bug-fix share — always commit-level
+    bugfix_share = compute_bugfix_share(classification)
+    print(
+        f"  Bug-fix share: {bugfix_share['percentage']}% "
+        f"(commit-level, {bugfix_share['bugfix_count']}/{bugfix_share['feature_plus_bugfix']})",
+        file=sys.stderr,
+    )
 
     # 9. Bus factor
     print("  Calculating bus factor (trailing 6 months)...", file=sys.stderr)
@@ -685,12 +702,7 @@ def collect_single_repo(
             "ticket_classification_rate": round(len(ticket_types) / len(all_commits) * 100, 1) if all_commits else 0.0,
         },
         "mr_classification": mr_classification,
-        "rework_rate": {
-            "percentage": rework_pct,
-            "bugfix_count": rework_bugfix,
-            "feature_plus_bugfix": rework_fb,
-            "source": rework_source,
-        },
+        "bugfix_share": bugfix_share,
         "bus_factor": bus,
         "knowledge_distribution": knowledge,
         "mrs": mrs_output,

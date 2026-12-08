@@ -540,19 +540,22 @@ class TestRenderRepoPage(unittest.TestCase):
         for metric in _mod.REPO_DETAIL_METRICS:
             self.assertIn(f"chart-{metric['key'].replace('_', '-')}", html)
 
-    def test_repo_page_has_rework_rate_chart(self):
+    def test_repo_page_has_bugfix_share_chart(self):
         with tempfile.TemporaryDirectory() as base:
             base_dir = Path(base)
             product_dir = base_dir / "products" / "testprod"
             product_dir.mkdir(parents=True, exist_ok=True)
-            # 10 commits total, 3 bugfix → rework rate = 30.0 %
+            # 4 feature + 3 bugfix commits → bug-fix share = 3 / (4 + 3) = 42.9 % (not 3 / 10 total)
             data = _make_repo_json_full("repo-x", "2026-01", commits=10, mrs=2)
             data["commit_classification"]["bugfix"] = 3
             (product_dir / "2026-01_repo-x.json").write_text(json.dumps(data))
             html = render_repo_page("repo-x", "testprod", "Test Prod", base_dir, ["2026-01"])
 
-        self.assertIn('id="chart-rework-rate"', html)
-        self.assertIn("30.0", html)  # rework rate value rendered in the JS dataset
+        self.assertIn('id="chart-bugfix-share"', html)
+        self.assertIn("Bug-fix Share", html)
+        self.assertIn("42.9", html)  # share value rendered in the JS dataset
+        self.assertNotIn("Rework", html)
+        self.assertNotIn("chart-rework-rate", html)
 
     def test_activity_section_present_when_data_exists(self):
         with tempfile.TemporaryDirectory() as base:

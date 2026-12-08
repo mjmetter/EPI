@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from epi.bot import is_bot
+from epi.collectors.git_metrics import compute_bugfix_share
 from epi.config import load_repos_config
 
 # ─── CONSTANTS ────────────────────────────────────────────────────────────────
@@ -248,7 +249,6 @@ Charts marked "manual" in the header rely on manual input and may be incomplete.
 
 **Quality**
 - Post-Release Defect Rate — post-release defects / features shipped (manual, often missing)
-- Rework Rate — % commits that revert or redo recent work (automated)
 
 **Team Health**
 - Bus Factor — min engineers whose loss halts a repo (automated)
@@ -261,6 +261,8 @@ Charts marked "manual" in the header rely on manual input and may be incomplete.
 **Commit mix — context, not targets** (unbanded)
 - Commit Intentionality — % of commits classified as feature, bugfix or test (automated). AI tools write tidy commit
   messages for free, so a band would reward message style, not work.
+- Bug-fix Share — bugfix / (feature + bugfix) commits, from commit classification (automated). Not DORA's deployment
+  rework rate, which EPI does not measure.
 
 **Throughput — context, not targets** (unbanded; volume is not productivity)
 - Commits per Engineer — non-bot commits / headcount (automated)
@@ -1284,7 +1286,7 @@ def _yoy_badge(
 
     The outer div carries *badge_id* so JS can update .badge-val on toggle.
     The range label is static; only the value+color span is rewritten by JS.
-    Set lower_is_better=True for metrics like rework rate where a decrease is good.
+    Set lower_is_better=True for metrics where a decrease is good.
     """
     id_attr = f" id='{badge_id}'" if badge_id else ""
     if from_val is None or to_val is None or from_val == 0:
@@ -1606,7 +1608,7 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
     },
     {
         "label": "Quality",
-        "metrics": ["post_release_defect_rate", "rework_rate"],
+        "metrics": ["post_release_defect_rate"],
     },
     {
         "label": "Team Health",
@@ -1618,7 +1620,7 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
     },
     {
         "label": "Commit mix — context, not targets",
-        "metrics": ["commit_intentionality"],
+        "metrics": ["commit_intentionality", "bugfix_share"],
     },
     {
         "label": "Throughput — context, not targets",
@@ -1638,9 +1640,9 @@ _CATEGORY_DESCRIPTIONS: dict[str, str] = {
     ),
     "Quality": (
         "<strong>How reliable the output is.</strong> "
-        "Rework Rate is automated (reverts and fix-commits). "
         "Post-Release Defect Rate requires manual input from release defect logs and shows &#8212; until "
-        "it is available."
+        "it is available. The share of bugfix commits is under Commit mix: it counts commits, not defects, "
+        "so it is context rather than a quality score."
     ),
     "Team Health": (
         "<strong>Team sustainability and resilience.</strong> "
@@ -1672,7 +1674,7 @@ _METRIC_DISPLAY_LABELS: dict[str, str] = {
     "commit_intentionality": "Commit Intentionality",
     "change_failure_rate": "Change Failure Rate",
     "post_release_defect_rate": "Post-Release Defect Rate",
-    "rework_rate": "Rework Rate",
+    "bugfix_share": "Bug-fix Share",
     "lead_time_days": "Lead Time (Days)",
     "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
     "restore_time_median_hours": "Time to Restore (Median)",
@@ -1696,7 +1698,10 @@ _METRIC_DESCRIPTIONS: dict[str, str] = {
     ),
     "change_failure_rate": "% of deployments that cause an incident or rollback — lower is better.",
     "post_release_defect_rate": "Defects reported after release / features shipped — lower is better.",
-    "rework_rate": "% of commits that revert, fix, or redo recent work — lower indicates higher first-time quality.",
+    "bugfix_share": (
+        "bugfix / (feature + bugfix) commits, from commit classification. "
+        "Not DORA's deployment rework rate. Context only."
+    ),
     "lead_time_days": "Average days from commit to production deployment — lower means faster flow.",
     "cycle_delivery_accuracy": (
         "% of committed cycle items delivered — context only, not a target: a band would reward committing to less."
@@ -2795,47 +2800,45 @@ def render_repo_page(
         )
         detail_scripts.append(_chart_js(chart_id, months, datasets_d, show_legend=False))
 
-    # Rework rate: % of commits classified as bugfix (reverts/fixes)
-    rework_series: list[float | None] = []
+    # Bug-fix share: bugfix / (feature + bugfix) commits, the same formula as everywhere else
+    share_series: list[float | None] = []
     for m in months:
         md = month_data[m]
         if md is None:
-            rework_series.append(None)
+            share_series.append(None)
             continue
-        total = md.get("commits", {}).get("total", 0)
-        cc = md.get("commit_classification", {})
-        bugfix = cc.get("bugfix", 0)
-        rework_series.append(round(bugfix / total * 100, 1) if total > 0 else None)
-    has_rework = any(v is not None for v in rework_series)
-    if has_rework:
-        rw_chart_id = "chart-rework-rate"
-        rw_ds = _make_dataset("Rework Rate (%)", rework_series, METRIC_COLOUR)
-        rw_badge = ""
-        rw_non_none = [(months[i], v) for i, v in enumerate(rework_series) if v is not None]
-        if len(rw_non_none) >= 2:
-            rw_badge = _yoy_badge(
-                rw_non_none[0][1],
-                rw_non_none[-1][1],
-                rw_non_none[0][0],
-                rw_non_none[-1][0],
-                badge_id=f"badge-{rw_chart_id}",
+        share = compute_bugfix_share(md.get("commit_classification", {}))
+        share_series.append(share["percentage"] if share["feature_plus_bugfix"] > 0 else None)
+    has_share = any(v is not None for v in share_series)
+    if has_share:
+        bs_chart_id = "chart-bugfix-share"
+        bs_ds = _make_dataset("Bug-fix Share (%)", share_series, METRIC_COLOUR)
+        bs_badge = ""
+        bs_non_none = [(months[i], v) for i, v in enumerate(share_series) if v is not None]
+        if len(bs_non_none) >= 2:
+            bs_badge = _yoy_badge(
+                bs_non_none[0][1],
+                bs_non_none[-1][1],
+                bs_non_none[0][0],
+                bs_non_none[-1][0],
+                badge_id=f"badge-{bs_chart_id}",
                 lower_is_better=True,
             )
         detail_cards.append(
             f'<div class="chart-card">'
             f'<div class="chart-card-header">'
-            f'<h2>Rework Rate&nbsp;<span class="info-tip" tabindex="0">&#x24D8;'
-            f'<span class="info-tip-body">% of commits classified as bugfix or fix — '
-            f"a proxy for rework. Higher means more time spent fixing rather than building.</span></span></h2>"
+            f'<h2>Bug-fix Share&nbsp;<span class="info-tip" tabindex="0">&#x24D8;'
+            f'<span class="info-tip-body">bugfix / (feature + bugfix) commits, from commit classification. '
+            f"Context only, not a target: it counts commits, not defects.</span></span></h2>"
             f"</div>"
-            f"{rw_badge}"
-            f'<div class="chart-wrapper" style="height:200px"><canvas id="{rw_chart_id}"></canvas></div></div>'
+            f"{bs_badge}"
+            f'<div class="chart-wrapper" style="height:200px"><canvas id="{bs_chart_id}"></canvas></div></div>'
         )
-        detail_scripts.append(_chart_js(rw_chart_id, months, [rw_ds], show_legend=False, y_percent=True))
+        detail_scripts.append(_chart_js(bs_chart_id, months, [bs_ds], show_legend=False, y_percent=True))
     else:
         detail_cards.append(
             '<div class="chart-card">'
-            '<div class="chart-card-header"><h2>Rework Rate</h2></div>'
+            '<div class="chart-card-header"><h2>Bug-fix Share</h2></div>'
             '<div style="height:200px;display:flex;align-items:center;justify-content:center;'
             "color:var(--muted);font-family:'Barlow Condensed',sans-serif;"
             'font-size:0.85rem;letter-spacing:.06em;text-transform:uppercase">No data</div>'

@@ -114,7 +114,7 @@ class TestScoreProduct(unittest.TestCase):
         # Git-derived metrics should be present
         raw = result.get("raw_metrics", {})
         self.assertIsNotNone(raw.get("mrs_per_engineer"))
-        self.assertIsNotNone(raw.get("rework_rate"))
+        self.assertIsNotNone(raw.get("bugfix_share"))
 
     def test_volume_metrics_are_context_not_scored(self):
         """Volume metrics are reported unbanded under context_metrics, never in metrics."""
@@ -222,7 +222,6 @@ class TestScoreProduct(unittest.TestCase):
         metrics = result["metrics"]
         expected_keys = {
             "deployment_frequency",
-            "rework_rate",
             "bus_factor",
             "knowledge_distribution",
         }
@@ -336,7 +335,7 @@ class TestLoadGitMetrics(unittest.TestCase):
         data = load_git_metrics(product_dir, "2025-12")
         self.assertEqual(data["commits"]["total"], 15)
         self.assertEqual(data["bus_factor"]["value"], 1)
-        self.assertIn("percentage", data["rework_rate"])
+        self.assertIn("percentage", data["bugfix_share"])
         self.assertIn("percentage", data["knowledge_distribution"])
 
     def test_multi_repo_aggregation(self):
@@ -363,13 +362,14 @@ class TestLoadGitMetrics(unittest.TestCase):
         data = load_git_metrics(FIXTURES / "products" / "nonexistent", "2025-12")
         self.assertEqual(data, {})
 
-    def test_rework_rate_present(self):
-        """Rework rate is computed for aggregated data."""
+    def test_bugfix_share_present(self):
+        """Bug-fix share is computed for aggregated data."""
         product_dir = FIXTURES / "products" / "alpha"
         data = load_git_metrics(product_dir, "2025-12")
-        rr = data.get("rework_rate", {})
-        self.assertIn("percentage", rr)
-        self.assertGreater(rr["percentage"], 0)
+        share = data.get("bugfix_share", {})
+        self.assertIn("percentage", share)
+        self.assertGreater(share["percentage"], 0)
+        self.assertNotIn("rework_rate", data)
 
 
 class TestExtractMetricValues(unittest.TestCase):
@@ -380,7 +380,7 @@ class TestExtractMetricValues(unittest.TestCase):
             "commits": {"total": 100, "active_contributors": 5},
             "tickets": {"unique_count": 15, "ids": []},
             "mrs": {"total": 30},
-            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
+            "bugfix_share": {"percentage": 20.0, "feature_plus_bugfix": 40},
             "bus_factor": {"value": 3, "total_trailing_commits": 300},
             "knowledge_distribution": {"percentage": 65.0, "total_modules": 10},
         }
@@ -410,7 +410,7 @@ class TestExtractMetricValues(unittest.TestCase):
             "features_shipped",
             "change_failure_rate",
             "post_release_defect_rate",
-            "rework_rate",
+            "bugfix_share",
             "lead_time_days",
             "cycle_delivery_accuracy",
             "restore_time_median_hours",
@@ -429,7 +429,7 @@ class TestExtractMetricValues(unittest.TestCase):
         self.assertIsNone(metrics["restore_time_median_hours"])
         self.assertIsNone(metrics["restore_time_max_hours"])
         self.assertIsNotNone(metrics["mrs_per_engineer"])
-        self.assertIsNotNone(metrics["rework_rate"])
+        self.assertIsNotNone(metrics["bugfix_share"])
 
     def test_restore_time_prefers_new_key_over_legacy(self):
         metrics, _ = extract_metric_values(
@@ -522,6 +522,36 @@ class TestLegacyKeys(unittest.TestCase):
         self.assertEqual(m["band"], "Happy")
         self.assertEqual(m["prev_value"], 2.5)
         self.assertNotIn("mttr_hours", result["metrics"])
+
+
+class TestLegacyRework(unittest.TestCase):
+    """rework_rate was renamed bugfix_share; old aggregated files and fixtures still load."""
+
+    def test_legacy_rework_rate_key_loads(self):
+        git_data = {
+            "commits": {"total": 50, "active_contributors": 3, "active_contributors_human": 3},
+            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
+        }
+        metrics, _ = extract_metric_values(git_data, {})
+        self.assertEqual(metrics["bugfix_share"], 20.0)
+        self.assertNotIn("rework_rate", metrics)
+
+    def test_new_key_wins_over_legacy(self):
+        git_data = {
+            "commits": {"total": 50, "active_contributors": 3, "active_contributors_human": 3},
+            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
+            "bugfix_share": {"percentage": 10.0, "feature_plus_bugfix": 40},
+        }
+        metrics, _ = extract_metric_values(git_data, {})
+        self.assertEqual(metrics["bugfix_share"], 10.0)
+
+    def test_alpha_fixture_with_rework_rate_still_scores(self):
+        """tests/fixtures/alpha keeps rework_rate in its per-repo JSON."""
+        raw = (FIXTURES / "products" / "alpha" / "2026-01_repo-a.json").read_text()
+        self.assertIn('"rework_rate"', raw)
+        result = score_product("alpha", "2026-01", FIXTURES, load_repos_config(FIXTURES))
+        self.assertIsNotNone(result["context_metrics"]["bugfix_share"]["value"])
+        self.assertNotIn("rework_rate", result["raw_metrics"])
 
 
 class TestPreviousMonth(unittest.TestCase):
@@ -659,8 +689,8 @@ class TestBotFiltering(unittest.TestCase):
         self.assertEqual(repo["active_contributors_human"], 4)
 
 
-class TestReworkRateCommitLevel(unittest.TestCase):
-    """Test that rework_rate always uses commit-level classification."""
+class TestBugfixShareCommitLevel(unittest.TestCase):
+    """Test that bugfix_share always uses commit-level classification."""
 
     @classmethod
     def setUpClass(cls):
@@ -671,23 +701,65 @@ class TestReworkRateCommitLevel(unittest.TestCase):
         """Fixture has mr_classification(feature=0, bugfix=5) → MR-based gives 100%.
         Commit-based gives feature=50, bugfix=10 → 16.7%. Commit-level must win."""
         data = load_git_metrics(self.product_dir, "2025-12")
-        rr = data["rework_rate"]
-        self.assertAlmostEqual(rr["percentage"], 16.7, places=1)
+        share = data["bugfix_share"]
+        self.assertAlmostEqual(share["percentage"], 16.7, places=1)
 
-    def test_rework_rate_source_is_commit(self):
-        """rework_rate source must always be 'commit', even when mr_classification is present."""
+    def test_bugfix_share_source_is_commit(self):
+        """bugfix_share source must always be 'commit', even when mr_classification is present."""
         data = load_git_metrics(self.product_dir, "2025-12")
-        self.assertEqual(data["rework_rate"]["source"], "commit")
+        self.assertEqual(data["bugfix_share"]["source"], "commit")
 
-    def test_bot_heavy_repo_correct_rework(self):
+    def test_bot_heavy_repo_correct_share(self):
         """Gamma fixture: maintenance commits (mostly from bots) don't inflate the denominator.
-        feature=40, bugfix=15 → rework = 15/55 = 27.3%, feature_plus_bugfix = 55."""
+        feature=40, bugfix=15 → share = 15/55 = 27.3%, feature_plus_bugfix = 55."""
         product_dir = FIXTURES / "products" / "gamma"
         data = load_git_metrics(product_dir, "2025-12")
-        rr = data["rework_rate"]
-        self.assertAlmostEqual(rr["percentage"], 27.3, places=1)
-        self.assertEqual(rr["feature_plus_bugfix"], 55)
-        self.assertEqual(rr["source"], "commit")
+        share = data["bugfix_share"]
+        self.assertAlmostEqual(share["percentage"], 27.3, places=1)
+        self.assertEqual(share["feature_plus_bugfix"], 55)
+        self.assertEqual(share["source"], "commit")
+
+    def test_bugfix_share_is_context(self):
+        """A share of bugfix commits says nothing about quality on its own, so it is never banded."""
+        self.assertIn("bugfix_share", CONTEXT_METRICS)
+        self.assertNotIn("bugfix_share", METRIC_BANDS)
+        self.assertNotIn("rework_rate", METRIC_BANDS)
+        result = score_product("alpha", "2025-12", FIXTURES, self.repos_config)
+        self.assertNotIn("bugfix_share", result["metrics"])
+        ctx = result["context_metrics"]["bugfix_share"]
+        self.assertAlmostEqual(ctx["value"], 16.7, places=1)
+        self.assertNotIn("band", ctx)
+        for repo in result["repos"]:
+            self.assertNotIn("bugfix_share", repo["scored_metrics"])
+            self.assertNotIn("rework_rate", repo)
+        self.assertEqual(_metric_value_str("bugfix_share", 16.7), "16.7%")
+
+    def test_banded_and_context_sets(self):
+        """The banded outcome metrics and the unbanded context metrics, spelled out."""
+        self.assertEqual(
+            set(METRIC_BANDS),
+            {
+                "deployment_frequency",
+                "lead_time_days",
+                "change_failure_rate",
+                "restore_time_median_hours",
+                "post_release_defect_rate",
+                "bus_factor",
+                "knowledge_distribution",
+            },
+        )
+        self.assertEqual(
+            set(CONTEXT_METRICS),
+            {
+                "mrs_per_engineer",
+                "features_shipped",
+                "restore_time_max_hours",
+                "cycle_delivery_accuracy",
+                "commit_intentionality",
+                "bugfix_share",
+            },
+        )
+        self.assertFalse(set(METRIC_BANDS) & set(CONTEXT_METRICS))
 
 
 class TestMrsBackwardsCompat(unittest.TestCase):
@@ -699,7 +771,7 @@ class TestMrsBackwardsCompat(unittest.TestCase):
             "commits": {"total": 100, "active_contributors": 5, "active_contributors_human": 5},
             "tickets": {"unique_count": 15, "ids": []},
             "mrs_merged": {"total": 30},  # old key name
-            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
+            "bugfix_share": {"percentage": 20.0, "feature_plus_bugfix": 40},
             "bus_factor": {"value": 3, "total_trailing_commits": 300},
             "knowledge_distribution": {"percentage": 65.0, "total_modules": 10},
         }
@@ -751,7 +823,7 @@ class TestCommitIntentionality(unittest.TestCase):
             "commits": {"total": sum(cc.values()), "active_contributors": 3, "active_contributors_human": 3},
             "tickets": {"unique_count": 10, "ids": []},
             "mrs": {"total": 15},
-            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 25},
+            "bugfix_share": {"percentage": 20.0, "feature_plus_bugfix": 25},
             "bus_factor": {"value": 2, "total_trailing_commits": 200},
             "knowledge_distribution": {"percentage": 60.0, "total_modules": 5},
             "commit_classification": cc,
@@ -770,7 +842,7 @@ class TestCommitIntentionality(unittest.TestCase):
             "commits": {"total": 50, "active_contributors": 3, "active_contributors_human": 3},
             "tickets": {"unique_count": 10, "ids": []},
             "mrs": {"total": 15},
-            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 25},
+            "bugfix_share": {"percentage": 20.0, "feature_plus_bugfix": 25},
             "bus_factor": {"value": 2, "total_trailing_commits": 200},
             "knowledge_distribution": {"percentage": 60.0, "total_modules": 5},
         }
@@ -817,6 +889,7 @@ class TestIsManualFlag(unittest.TestCase):
 
     def _all_metrics(self):
         yield from self.result["metrics"].items()
+        yield from self.result["context_metrics"].items()
 
     def test_is_manual_present_on_all_metrics(self):
         """Every metric dict must have an is_manual key."""
@@ -840,7 +913,7 @@ class TestIsManualFlag(unittest.TestCase):
         """Git-sourced metrics must have is_manual=False."""
         git_metrics = {
             "mrs_per_engineer",
-            "rework_rate",
+            "bugfix_share",
             "bus_factor",
             "knowledge_distribution",
             "commit_intentionality",
