@@ -28,6 +28,8 @@ from pathlib import Path
 
 import yaml
 
+from epi.metrics import migrate_legacy_manual_keys
+
 # ─── PARSING ──────────────────────────────────────────────────────────────────
 
 
@@ -143,7 +145,7 @@ def _load_existing(path: Path) -> dict:
     if not path.exists():
         return {}
     with path.open() as f:
-        return yaml.safe_load(f) or {}
+        return migrate_legacy_manual_keys(yaml.safe_load(f) or {})
 
 
 def write_yaml(path: Path, product: str, month: str, health: dict, today: str, preserve: dict) -> None:
@@ -175,7 +177,7 @@ def write_yaml(path: Path, product: str, month: str, health: dict, today: str, p
         notes = str(existing_notes).strip() + "\n    " + notes
 
     # Restore time is not derivable from uptime data; keep whatever collect-dora-metrics
-    # or import-incidents-csv wrote. The legacy mttr_hours (a mean) is dropped.
+    # or import-incidents-csv wrote (a legacy mttr_hours arrives migrated by _load_existing).
     restore_lines = (
         f"restore_time_median_hours: {_v('restore_time_median_hours')}\n"
         f"restore_time_max_hours: {_v('restore_time_max_hours')}\n\n"
@@ -205,8 +207,16 @@ def write_yaml(path: Path, product: str, month: str, health: dict, today: str, p
         f"  sev2: {_v('incidents.sev2') if 'incidents' not in p else _fmt(p.get('incidents', {}).get('sev2'))}\n"
         f"  sev3: {_fmt(sev3)}          # {sev3} monitoring alerts\n\n" + restore_lines + f"# --- Notes ---\n"
         f"notes: |\n"
-        f"    {notes}\n"
+        f"    {notes}\n" + _provenance_block(p)
     )
+
+
+def _provenance_block(preserve: dict) -> str:
+    """Carry over collect-dora-metrics provenance so measured fields don't turn into manual ones."""
+    kept = {k: preserve[k] for k in ("measured", "dora_collection") if preserve.get(k)}
+    if not kept:
+        return ""
+    return "\n" + yaml.safe_dump(kept, sort_keys=False, allow_unicode=True, default_flow_style=False)
 
 
 # ─── MAIN ─────────────────────────────────────────────────────────────────────

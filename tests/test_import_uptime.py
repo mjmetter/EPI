@@ -8,7 +8,14 @@ from pathlib import Path
 
 import yaml
 
-from epi.importers.uptime import compute_health, parse_downtime_min, parse_uptime_tsv, should_exclude, write_yaml
+from epi.importers.uptime import (
+    _load_existing,
+    compute_health,
+    parse_downtime_min,
+    parse_uptime_tsv,
+    should_exclude,
+    write_yaml,
+)
 
 # ─── parse_downtime_min ───────────────────────────────────────────────────────
 
@@ -232,21 +239,37 @@ class TestWriteYaml(unittest.TestCase):
 
     def test_does_not_write_mttr_hours(self):
         """Uptime data cannot give a restore time; the legacy key is never written."""
-        text, data = self._write({})
+        text, data = self._write({"mttr_hours": 0.08})
         self.assertNotIn("mttr_hours", text)
         self.assertNotIn("mttr_hours", data)
         self.assertIsNone(data["restore_time_median_hours"])
         self.assertIsNone(data["restore_time_max_hours"])
-
-    def test_does_not_carry_legacy_mttr_hours_forward(self):
-        text, _ = self._write({"mttr_hours": 0.08})
-        self.assertNotIn("mttr_hours", text)
 
     def test_preserves_existing_restore_time(self):
         """Values written by collect-dora-metrics / import-incidents-csv survive a re-import."""
         _, data = self._write({"restore_time_median_hours": 1.5, "restore_time_max_hours": 6.0})
         self.assertEqual(data["restore_time_median_hours"], 1.5)
         self.assertEqual(data["restore_time_max_hours"], 6.0)
+
+    def test_legacy_mttr_hours_carried_over_as_restore_median(self):
+        """A month that only has the legacy key keeps its restore time after a re-import."""
+        path = Path(tempfile.mkdtemp()) / "manual-2025-10.yaml"
+        path.write_text("mttr_hours: 4.8\nmeasured: [mttr_hours]\n")
+        self.addCleanup(path.unlink, missing_ok=True)
+        _, data = self._write(_load_existing(path))
+        self.assertEqual(data["restore_time_median_hours"], 4.8)
+        self.assertEqual(data["measured"], ["restore_time_median_hours"])
+
+    def test_preserves_dora_provenance(self):
+        """measured / dora_collection survive, so measured fields don't turn into manual ones."""
+        preserve = {
+            "deployment_frequency": 6,
+            "measured": ["deployment_frequency"],
+            "dora_collection": {"collected_at": "2026-04-01"},
+        }
+        _, data = self._write(preserve)
+        self.assertEqual(data["measured"], ["deployment_frequency"])
+        self.assertEqual(data["dora_collection"], {"collected_at": "2026-04-01"})
 
     def test_notes_not_duplicated_on_reimport(self):
         _, data = self._write({})

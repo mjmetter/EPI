@@ -5,6 +5,7 @@ from pathlib import Path
 
 from epi.bot import is_bot
 from epi.config import load_repos_config
+from epi.metrics import migrate_legacy_manual_keys
 from epi.scoring import (
     CONTEXT_METRICS,
     METRIC_BANDS,
@@ -154,9 +155,9 @@ class TestScoreProduct(unittest.TestCase):
         md = generate_product_report(result)
         self.assertIn("## Context (unbanded)", md)
         self.assertIn("Volume is not productivity", md)
-        self.assertIn("Time to restore (median)", md)
+        self.assertIn("Time to Restore (Median)", md)
         legend = md.split("## Band Thresholds", 1)[1]
-        self.assertIn("Time to restore (median)", legend)
+        self.assertIn("Time to Restore (Median)", legend)
         self.assertNotIn("Mrs Per Engineer", legend)
         self.assertNotIn("Features Shipped", legend)
 
@@ -380,7 +381,7 @@ class TestExtractMetricValues(unittest.TestCase):
             "commits": {"total": 100, "active_contributors": 5},
             "tickets": {"unique_count": 15, "ids": []},
             "mrs": {"total": 30},
-            "bugfix_share": {"percentage": 20.0, "feature_plus_bugfix": 40},
+            "commit_classification": {"feature": 32, "bugfix": 8, "other": 60},
             "bus_factor": {"value": 3, "total_trailing_commits": 300},
             "knowledge_distribution": {"percentage": 65.0, "total_modules": 10},
         }
@@ -430,19 +431,6 @@ class TestExtractMetricValues(unittest.TestCase):
         self.assertIsNone(metrics["restore_time_max_hours"])
         self.assertIsNotNone(metrics["mrs_per_engineer"])
         self.assertIsNotNone(metrics["bugfix_share"])
-
-    def test_restore_time_prefers_new_key_over_legacy(self):
-        metrics = extract_metric_values(
-            self._make_git_data(),
-            self._make_manual_data(restore_time_median_hours=1.2, mttr_hours=4.8),
-        )
-        self.assertEqual(metrics["restore_time_median_hours"], 1.2)
-
-    def test_legacy_mttr_hours_is_fallback_for_restore_median(self):
-        manual = {"mttr_hours": 4.8}
-        metrics = extract_metric_values(self._make_git_data(), manual)
-        self.assertEqual(metrics["restore_time_median_hours"], 4.8)
-        self.assertIsNone(metrics["restore_time_max_hours"])
 
     def test_change_failure_rate_derived(self):
         """change_failure_rate = rollbacks / deploy_freq * 100."""
@@ -521,35 +509,22 @@ class TestLegacyKeys(unittest.TestCase):
         self.assertEqual(m["prev_value"], 2.5)
         self.assertNotIn("mttr_hours", result["metrics"])
 
-
-class TestLegacyRework(unittest.TestCase):
-    """rework_rate was renamed bugfix_share; old aggregated files and fixtures still load."""
-
-    def test_legacy_rework_rate_key_loads(self):
-        git_data = {
-            "commits": {"total": 50, "active_contributors": 3, "active_contributors_human": 3},
-            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
-        }
-        metrics = extract_metric_values(git_data, {})
-        self.assertEqual(metrics["bugfix_share"], 20.0)
-        self.assertNotIn("rework_rate", metrics)
-
-    def test_new_key_wins_over_legacy(self):
-        git_data = {
-            "commits": {"total": 50, "active_contributors": 3, "active_contributors_human": 3},
-            "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
-            "bugfix_share": {"percentage": 10.0, "feature_plus_bugfix": 40},
-        }
-        metrics = extract_metric_values(git_data, {})
-        self.assertEqual(metrics["bugfix_share"], 10.0)
-
     def test_alpha_fixture_with_rework_rate_still_scores(self):
-        """tests/fixtures/alpha keeps rework_rate in its per-repo JSON."""
+        """tests/fixtures/alpha keeps rework_rate in its per-repo JSON; bug-fix share comes from the classification."""
         raw = (FIXTURES / "products" / "alpha" / "2026-01_repo-a.json").read_text()
         self.assertIn('"rework_rate"', raw)
-        result = score_product("alpha", "2026-01", FIXTURES, load_repos_config(FIXTURES))
+        result = score_product("alpha", "2026-01", FIXTURES, self.repos_config)
         self.assertIsNotNone(result["context_metrics"]["bugfix_share"]["value"])
         self.assertNotIn("rework_rate", result["raw_metrics"])
+
+    def test_legacy_manual_keys_migrated_on_load(self):
+        """mttr_hours and its `measured` entry are renamed when the YAML is read; the new key wins."""
+        data = migrate_legacy_manual_keys({"mttr_hours": 4.8, "measured": ["mttr_hours"]})
+        self.assertEqual(data, {"restore_time_median_hours": 4.8, "measured": ["restore_time_median_hours"]})
+        both = migrate_legacy_manual_keys({"mttr_hours": 4.8, "restore_time_median_hours": 1.2})
+        self.assertEqual(both, {"restore_time_median_hours": 1.2})
+        blank_new = migrate_legacy_manual_keys({"mttr_hours": 3.0, "restore_time_median_hours": None})
+        self.assertEqual(blank_new, {"restore_time_median_hours": 3.0})
 
 
 class TestPreviousMonth(unittest.TestCase):
@@ -769,7 +744,7 @@ class TestMrsBackwardsCompat(unittest.TestCase):
             "commits": {"total": 100, "active_contributors": 5, "active_contributors_human": 5},
             "tickets": {"unique_count": 15, "ids": []},
             "mrs_merged": {"total": 30},  # old key name
-            "bugfix_share": {"percentage": 20.0, "feature_plus_bugfix": 40},
+            "commit_classification": {"feature": 32, "bugfix": 8, "other": 60},
             "bus_factor": {"value": 3, "total_trailing_commits": 300},
             "knowledge_distribution": {"percentage": 65.0, "total_modules": 10},
         }

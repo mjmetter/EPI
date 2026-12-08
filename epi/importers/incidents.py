@@ -10,10 +10,11 @@ from __future__ import annotations
 import argparse
 import csv
 import re
-import statistics
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+from epi.metrics import restore_time_stats
 
 SEVERITY_MAP = {
     "P0": "sev1",
@@ -148,15 +149,7 @@ def compute_month_stats(incidents: list) -> dict:
             entry = f"- [{classification}] {title}: {comment}" if comment else f"- [{classification}] {title}"
             notes_parts.append(entry)
 
-    median_h: float | None
-    max_h: float | None
-    if restore_durations:
-        median_h = round(statistics.median(restore_durations), 1)
-        max_h = round(max(restore_durations), 1)
-    elif has_service_impacting:
-        median_h = max_h = None
-    else:
-        median_h = max_h = 0.0
+    median_h, max_h = restore_time_stats(restore_durations, has_service_impacting)
     notes = "\n".join(notes_parts)
 
     return {

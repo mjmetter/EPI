@@ -54,6 +54,7 @@ from epi.api.gitlab import (
 )
 from epi.collectors.git_metrics import month_range, run_git
 from epi.config import load_repos_config
+from epi.metrics import restore_time_stats
 
 UTC = timezone.utc  # noqa: UP017 — datetime.UTC needs Python 3.11; we support 3.9+
 EVENTS_FILE = "dora-events.jsonl"
@@ -68,7 +69,8 @@ _SEVERITY_LABEL = re.compile(r"^(?:severity::\s*|sev\s*|s)([1-4])$|^p([0-3])$", 
 
 # Manual-YAML fields this collector can fill in
 DEPLOYMENT_FIELDS = ("deployment_frequency", "rollbacks", "lead_time_median_days")
-INCIDENT_FIELDS = ("incidents", "restore_time_median_hours", "restore_time_max_hours")
+RESTORE_FIELDS = ("restore_time_median_hours", "restore_time_max_hours")
+INCIDENT_FIELDS = ("incidents", *RESTORE_FIELDS)
 
 
 @dataclass(frozen=True)
@@ -194,15 +196,7 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
             else:
                 restore_h.append(max(0.0, (inc.resolved_at - inc.opened_at).total_seconds() / 3600))
 
-    median_h: float | None
-    max_h: float | None
-    if restore_h:
-        median_h = round(statistics.median(restore_h), 1)
-        max_h = round(max(restore_h), 1)
-    elif unresolved:
-        median_h = max_h = None
-    else:
-        median_h = max_h = 0.0
+    median_h, max_h = restore_time_stats(restore_h, any_service_impacting=bool(unresolved))
 
     return {
         "incidents": counts,
@@ -484,8 +478,10 @@ def merge_measured(existing: dict, product: str, month: str, measured: dict, det
         data[key] = value
 
     # A measured restore time supersedes the legacy mttr_hours (a mean) from older files.
-    if "restore_time_median_hours" in measured:
-        data.pop("mttr_hours", None)
+    if "restore_time_median_hours" in measured and "mttr_hours" in data:
+        old = data.pop("mttr_hours")
+        if "mttr_hours" not in previously_measured and old is not None:
+            print(f"  Note: replacing hand-entered mttr_hours={old!r} (a mean) with measured median", file=sys.stderr)
         previously_measured.discard("mttr_hours")
 
     data["measured"] = sorted(previously_measured | set(measured))
@@ -586,7 +582,7 @@ def collect_product(product: str, product_config: dict, month: str, product_dir:
         else:
             stats = compute_incident_metrics(incidents, month)
             measured["incidents"] = stats["incidents"]
-            for key in INCIDENT_FIELDS[1:]:
+            for key in RESTORE_FIELDS:
                 if stats[key] is not None:
                     measured[key] = stats[key]
             details["incidents"] = {"source": source, "unresolved_sev1_sev2": stats["unresolved_incidents"]}

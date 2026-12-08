@@ -35,7 +35,6 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -47,6 +46,7 @@ from epi.api.gitlab import (
     fetch_mrs_created,
 )
 from epi.config import load_repos_config
+from epi.metrics import compute_bugfix_share
 
 
 def run_git(args: list[str], cwd: str, default: str = "") -> str:
@@ -326,22 +326,6 @@ def classify_commits(
             classes["other"] += 1
 
     return classes
-
-
-def compute_bugfix_share(classification: dict[str, int]) -> dict[str, Any]:
-    """Share of bugfix commits among feature + bugfix commits, from a commit classification.
-
-    Not DORA's deployment rework rate (unplanned deployments to fix a user-facing problem);
-    it is a plain count of commits classified as bugfix. Context only, never banded.
-    """
-    bugfix = classification.get("bugfix", 0)
-    feature_plus_bugfix = classification.get("feature", 0) + bugfix
-    return {
-        "percentage": round(bugfix / feature_plus_bugfix * 100, 1) if feature_plus_bugfix > 0 else 0.0,
-        "bugfix_count": bugfix,
-        "feature_plus_bugfix": feature_plus_bugfix,
-        "source": "commit",
-    }
 
 
 def classify_mrs(titles: list[str], ticket_types: dict[str, str] | None = None) -> dict[str, int]:
@@ -646,7 +630,7 @@ def collect_single_repo(
     # Bug-fix share — always commit-level
     bugfix_share = compute_bugfix_share(classification)
     print(
-        f"  Bug-fix share: {bugfix_share['percentage']}% "
+        f"  Bug-fix share: {'n/a' if bugfix_share['percentage'] is None else str(bugfix_share['percentage']) + '%'} "
         f"(commit-level, {bugfix_share['bugfix_count']}/{bugfix_share['feature_plus_bugfix']})",
         file=sys.stderr,
     )

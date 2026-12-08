@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from epi.bot import is_bot
-from epi.collectors.git_metrics import compute_bugfix_share
 from epi.config import load_repos_config
+from epi.metrics import compute_bugfix_share
 
 # ─── CONSTANTS ────────────────────────────────────────────────────────────────
 
@@ -246,7 +246,7 @@ counts all sev1/sev2 incidents, which is broader than DORA's failed deployment r
 - Lead Time in Days — median commit-to-production days (measured by collect-dora-metrics, else manual)
 - Change Failure Rate — % deployments rolled back or hotfixed (measured by collect-dora-metrics, else manual)
 - Time to Restore (Median) — median time to restore after sev1/sev2 incidents, banded (measured by collect-dora-metrics, else manual)
-- Longest Restore (context) — the longest sev1/sev2 restore of the month, shown with its trend but not banded
+- Longest Restore — context: the longest sev1/sev2 restore of the month, shown with its trend but not banded
 
 **Quality**
 - Post-Release Defect Rate — post-release defects / features shipped (manual, often missing)
@@ -1668,24 +1668,6 @@ _CATEGORY_DESCRIPTIONS: dict[str, str] = {
     ),
 }
 
-# Human-readable labels for each metric.
-_METRIC_DISPLAY_LABELS: dict[str, str] = {
-    "commits_per_engineer": "Commits per Engineer",
-    "deployment_frequency": "Deployment Frequency",
-    "mrs_per_engineer": "MRs per Engineer",
-    "features_shipped": "Features Shipped",
-    "commit_intentionality": "Commit Intentionality",
-    "change_failure_rate": "Change Failure Rate",
-    "post_release_defect_rate": "Post-Release Defect Rate",
-    "bugfix_share": "Bug-fix Share",
-    "lead_time_days": "Lead Time (Days)",
-    "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
-    "restore_time_median_hours": "Time to Restore (Median)",
-    "restore_time_max_hours": "Longest Restore (context)",
-    "bus_factor": "Bus Factor",
-    "knowledge_distribution": "Knowledge Distribution",
-}
-
 # One-sentence descriptions shown in the info tooltip on each metric chart.
 _METRIC_DESCRIPTIONS: dict[str, str] = {
     "commits_per_engineer": "Non-bot commits per active engineer per month — context only, not a target.",
@@ -1806,7 +1788,12 @@ def _render_engineering_metrics_section(
     Returns (html_string, scored_cache) so the caller can reuse scored values
     (e.g. for the chat context) without repeating file reads.
     """
-    from epi.scoring import CONTEXT_METRICS, METRIC_BANDS, score_product  # local import — keep deps minimal
+    from epi.scoring import (  # local import — keep deps minimal
+        CONTEXT_METRICS,
+        METRIC_BANDS,
+        display_name,
+        score_product,
+    )
 
     if not products or not months:
         return "", {}
@@ -1891,7 +1878,7 @@ def _render_engineering_metrics_section(
             if not is_git_metric and metric_name not in METRIC_BANDS and metric_name not in CONTEXT_METRICS:
                 continue
 
-            metric_label = _METRIC_DISPLAY_LABELS.get(metric_name, metric_name.replace("_", " ").title())
+            metric_label = display_name(metric_name)
 
             # Build one dataset per product
             product_datasets: list[dict[str, Any]] = []
@@ -2810,8 +2797,7 @@ def render_repo_page(
         if md is None:
             share_series.append(None)
             continue
-        share = compute_bugfix_share(md.get("commit_classification", {}))
-        share_series.append(share["percentage"] if share["feature_plus_bugfix"] > 0 else None)
+        share_series.append(compute_bugfix_share(md.get("commit_classification", {}))["percentage"])
     has_share = any(v is not None for v in share_series)
     if has_share:
         bs_chart_id = "chart-bugfix-share"

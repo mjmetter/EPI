@@ -10,8 +10,8 @@ from typing import Any
 import yaml
 
 from epi.bot import is_bot
-from epi.collectors.git_metrics import compute_bugfix_share
 from epi.config import load_repos_config
+from epi.metrics import compute_bugfix_share, compute_commit_intentionality, migrate_legacy_manual_keys
 
 # ─── EPI BAND DEFINITIONS ─────────────────────────────────────────────────────
 #
@@ -142,15 +142,27 @@ def _is_manual(metric_name: str, manual_data: dict, measured_fields: set[str]) -
     return not (inputs is not None and inputs <= measured_fields)
 
 
-# Display names where the generic "key → Title Case" would mislead.
+# Display names used by the markdown reports and the dashboard.
 METRIC_LABELS: dict[str, str] = {
-    "restore_time_median_hours": "Time to restore (median)",
-    "restore_time_max_hours": "Longest restore",
-    "bugfix_share": "Bug-fix share",
+    "commits_per_engineer": "Commits per Engineer",
+    "deployment_frequency": "Deployment Frequency",
+    "mrs_per_engineer": "MRs per Engineer",
+    "features_shipped": "Features Shipped",
+    "commit_intentionality": "Commit Intentionality",
+    "change_failure_rate": "Change Failure Rate",
+    "post_release_defect_rate": "Post-Release Defect Rate",
+    "bugfix_share": "Bug-fix Share",
+    "lead_time_days": "Lead Time (Days)",
+    "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
+    "restore_time_median_hours": "Time to Restore (Median)",
+    "restore_time_max_hours": "Longest Restore",
+    "bus_factor": "Bus Factor",
+    "knowledge_distribution": "Knowledge Distribution",
 }
 
 
-def _display_name(metric_name: str) -> str:
+def display_name(metric_name: str) -> str:
+    """Human-readable metric name; falls back to the key in Title Case."""
     return METRIC_LABELS.get(metric_name, metric_name.replace("_", " ").title())
 
 
@@ -360,7 +372,8 @@ def _load_manual_yaml(product_dir: Path, month: str) -> dict:
     if not manual_file.exists():
         return {}
     with open(manual_file) as f:
-        return yaml.safe_load(f) or {}
+        data = yaml.safe_load(f) or {}
+    return migrate_legacy_manual_keys(data)
 
 
 def load_manual_input(product_dir: Path, month: str) -> dict:
@@ -432,8 +445,7 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> dict[str, Any]:
     else:
         metrics["cycle_delivery_accuracy"] = None
 
-    # mttr_hours is the legacy key: a mean, read as the median until re-collected
-    metrics["restore_time_median_hours"] = manual_data.get("restore_time_median_hours", manual_data.get("mttr_hours"))
+    metrics["restore_time_median_hours"] = manual_data.get("restore_time_median_hours")
     metrics["restore_time_max_hours"] = manual_data.get("restore_time_max_hours")
 
     # From git data — use None when underlying data is insufficient
@@ -447,9 +459,8 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> dict[str, Any]:
         # Also store the all-inclusive value for dual display
         metrics["mrs_per_engineer_all"] = round(mrs_total / active_all, 1) if active_all > 0 else None
 
-        # rework_rate is the legacy key (aggregated files written before the rename)
-        share = git_data.get("bugfix_share", git_data.get("rework_rate", {}))
-        metrics["bugfix_share"] = share.get("percentage", 0.0) if share.get("feature_plus_bugfix", 0) > 0 else None
+        cc = git_data.get("commit_classification", {})
+        metrics["bugfix_share"] = compute_bugfix_share(cc)["percentage"]
 
         bf = git_data.get("bus_factor", {})
         metrics["bus_factor"] = bf.get("value", 0) if bf.get("total_trailing_commits", 0) > 0 else None
@@ -457,13 +468,7 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> dict[str, Any]:
         kd = git_data.get("knowledge_distribution", {})
         metrics["knowledge_distribution"] = kd.get("percentage", 0.0) if kd.get("total_modules", 0) > 0 else None
 
-        cc = git_data.get("commit_classification", {})
-        total_cc = sum(cc.values())
-        if total_cc > 0:
-            intentional = cc.get("feature", 0) + cc.get("bugfix", 0) + cc.get("test", 0)
-            metrics["commit_intentionality"] = round(intentional / total_cc * 100, 1)
-        else:
-            metrics["commit_intentionality"] = None
+        metrics["commit_intentionality"] = compute_commit_intentionality(cc)
     else:
         metrics["mrs_per_engineer"] = None
         metrics["bugfix_share"] = None
@@ -511,8 +516,6 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
         mrs_total = mrs_data.get("total", 0)
 
         classification = data.get("commit_classification", {})
-        bugfix_share = compute_bugfix_share(classification)
-        share_fb = bugfix_share["feature_plus_bugfix"]
 
         bus_data = data.get("bus_factor", {})
         bus_value = bus_data.get("value", 0)
@@ -533,18 +536,6 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
             scored_metrics["bus_factor"] = score_metric("bus_factor", bus_value)
         if kd_modules > 0:
             scored_metrics["knowledge_distribution"] = score_metric("knowledge_distribution", kd_pct)
-        # Reported per repo as context, not scored (see CONTEXT_METRICS)
-        total_cc = sum(classification.values())
-        intentional_pct = (
-            round(
-                (classification.get("feature", 0) + classification.get("bugfix", 0) + classification.get("test", 0))
-                / total_cc
-                * 100,
-                1,
-            )
-            if total_cc > 0
-            else None
-        )
 
         # Load health data if available
         health_file = product_dir / f"health-{month}_{repo_name}.json"
@@ -574,11 +565,12 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
             "bot_accounts": bot_accounts,
             "per_contributor": per_contributor,
             "mrs": mrs_total,
-            "bugfix_share": bugfix_share["percentage"] if share_fb > 0 else None,
+            # Reported per repo as context, not scored (see CONTEXT_METRICS)
+            "bugfix_share": compute_bugfix_share(classification)["percentage"],
             "bus_factor": bus_value if bus_trailing > 0 else None,
             "knowledge_distribution": kd_pct if kd_modules > 0 else None,
             "focus_score": focus_pct,
-            "commit_intentionality": intentional_pct,
+            "commit_intentionality": compute_commit_intentionality(classification),
             "commit_classification": classification,
             "lines_changed": lines_changed,
             "tickets": tickets,
@@ -613,8 +605,6 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
     git_data = load_git_metrics(product_dir, month)
     manual_data = load_manual_input(product_dir, month)
     measured_fields = set(manual_data.get("measured") or [])
-    if "mttr_hours" in measured_fields:
-        measured_fields.add("restore_time_median_hours")  # files written before the rename
 
     # Load per-repo data
     repos = score_repos(product, month, base_dir)
@@ -778,7 +768,7 @@ def _render_band_legend_rows(metric_keys: list[str]) -> list[str]:
     rows = []
     for mname in metric_keys:
         mconfig: dict[str, Any] = METRIC_BANDS[mname]
-        display = _display_name(mname)
+        display = display_name(mname)
         bands_by_name: dict[str, Any] = {b["name"]: b for b in mconfig["bands"]}
         direction: str = mconfig["direction"]
         concerning = _band_threshold_str(mname, "Concerning", bands_by_name, direction)
@@ -813,7 +803,7 @@ def generate_product_report(result: dict) -> str:
     lines.append("|--------|-------|------|-------------|--------|")
 
     for metric_name, m in p.get("metrics", {}).items():
-        display = _display_name(metric_name)
+        display = display_name(metric_name)
         val_str = _metric_value_str(metric_name, m.get("value"))
         band = m.get("band", "N/A")
 
@@ -845,7 +835,7 @@ def generate_product_report(result: dict) -> str:
         lines.append("| Metric | Value | Previous |")
         lines.append("|--------|-------|----------|")
         for metric_name, m in context.items():
-            display = _display_name(metric_name)
+            display = display_name(metric_name)
             val_str = _metric_value_str(metric_name, m.get("value"))
             prev_str = _metric_value_str(metric_name, m.get("prev_value"))
             lines.append(f"| {display} | {val_str} | {prev_str} |")
@@ -917,7 +907,7 @@ def generate_board_report(results: list, month: str) -> str:
         "knowledge_distribution": "Know. Dist.",
     }
 
-    header_cols = ["Product"] + [short_names.get(k, _display_name(k)) for k in all_metric_keys]
+    header_cols = ["Product"] + [short_names.get(k, display_name(k)) for k in all_metric_keys]
     sep_cols = ["-" * max(len(h), 3) for h in header_cols]
     lines.append("| " + " | ".join(header_cols) + " |")
     lines.append("| " + " | ".join(sep_cols) + " |")
@@ -955,7 +945,7 @@ def generate_board_report(results: list, month: str) -> str:
             if prev_band and curr_band and prev_band != curr_band and curr_band not in ("N/A",):
                 direction = m.get("direction", "")
                 arrow = "↑" if direction == "improved" else "↓"
-                display = _display_name(metric_name)
+                display = display_name(metric_name)
                 band_moves.append(f"- {r['display_name']} · {display}: {prev_band} → {curr_band} {arrow}")
 
     if band_moves:
@@ -980,8 +970,8 @@ def generate_board_report(results: list, month: str) -> str:
         if scored:
             best = max(scored, key=lambda x: x[1]["score"])  # type: ignore[index]
             worst = min(scored, key=lambda x: x[1]["score"])  # type: ignore[index]
-            best_display = _display_name(best[0])
-            worst_display = _display_name(worst[0])
+            best_display = display_name(best[0])
+            worst_display = display_name(worst[0])
             lines.append(f"- **Strength:** {best_display} — {best[1]['band']} ({best[1]['score']:.0f})")
             lines.append(f"- **Risk:** {worst_display} — {worst[1]['band']} ({worst[1]['score']:.0f})")
         else:

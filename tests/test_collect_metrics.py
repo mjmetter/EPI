@@ -10,7 +10,8 @@ from io import StringIO
 from unittest.mock import MagicMock, patch
 
 import epi.collectors.git_metrics as _gm
-from epi.collectors.git_metrics import compute_bugfix_share, ensure_repo_cloned
+from epi.collectors.git_metrics import ensure_repo_cloned
+from epi.metrics import compute_bugfix_share
 
 _PROJECT = {
     "name": "repo-a",
@@ -144,7 +145,7 @@ class TestComputeBugfixShare(unittest.TestCase):
         self.assertEqual(share["feature_plus_bugfix"], 7)
         self.assertEqual(share["source"], "commit")
 
-    def test_zero_when_no_feature_or_bugfix(self):
+    def test_none_when_no_feature_or_bugfix(self):
         share = compute_bugfix_share({"feature": 0, "bugfix": 0, "other": 12})
-        self.assertEqual(share["percentage"], 0.0)
+        self.assertIsNone(share["percentage"])
         self.assertEqual(share["feature_plus_bugfix"], 0)
