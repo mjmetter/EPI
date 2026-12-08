@@ -79,15 +79,6 @@ METRIC_BANDS = {
             {"name": "Concerning", "min_val": 21, "max_val": 60, "min_score": 0, "max_score": 49},
         ],
     },
-    "cycle_delivery_accuracy": {
-        "direction": "higher",
-        "bands": [
-            {"name": "Concerning", "min_val": 0, "max_val": 55, "min_score": 0, "max_score": 49},
-            {"name": "Acceptable", "min_val": 55, "max_val": 70, "min_score": 50, "max_score": 69},
-            {"name": "Happy", "min_val": 70, "max_val": 85, "min_score": 70, "max_score": 89},
-            {"name": "Elite", "min_val": 85, "max_val": 100, "min_score": 90, "max_score": 100},
-        ],
-    },
     # Engineering Health
     "restore_time_median_hours": {
         "direction": "lower",
@@ -119,11 +110,16 @@ METRIC_BANDS = {
 }
 
 
-# Metrics reported as context only: volume (volume is not productivity) and the longest
-# restore of the month. They explain movements in the banded metrics above but are
+# Metrics reported as context only: volume (volume is not productivity), the longest
+# restore of the month, and planning accuracy (a band rewards committing to less). They explain movements in the banded metrics above but are
 # never scored or banded. features_shipped is still extracted because
 # post_release_defect_rate divides by it.
-CONTEXT_METRICS: tuple[str, ...] = ("mrs_per_engineer", "features_shipped", "restore_time_max_hours")
+CONTEXT_METRICS: tuple[str, ...] = (
+    "mrs_per_engineer",
+    "features_shipped",
+    "restore_time_max_hours",
+    "cycle_delivery_accuracy",
+)
 
 
 # ─── BOT DETECTION ────────────────────────────────────────────────────────────
@@ -935,7 +931,6 @@ def generate_board_report(results: list, month: str) -> str:
         "post_release_defect_rate": "Defect Rate",
         "rework_rate": "Rework",
         "lead_time_days": "Lead Time",
-        "cycle_delivery_accuracy": "Cycle Acc.",
         "restore_time_median_hours": "Restore (med.)",
         "bus_factor": "Bus Factor",
         "knowledge_distribution": "Know. Dist.",

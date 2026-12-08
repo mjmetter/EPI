@@ -130,6 +130,18 @@ class TestScoreProduct(unittest.TestCase):
         # features_shipped is still the denominator of the (banded) defect rate
         self.assertIn("post_release_defect_rate", result["metrics"])
 
+    def test_cycle_delivery_accuracy_is_context(self):
+        """Banding planning accuracy rewards committing to less, so it is unbanded context."""
+        self.assertIn("cycle_delivery_accuracy", CONTEXT_METRICS)
+        self.assertNotIn("cycle_delivery_accuracy", METRIC_BANDS)
+        result = score_product("alpha", "2025-12", FIXTURES, self.repos_config)
+        self.assertNotIn("cycle_delivery_accuracy", result["metrics"])
+        ctx = result["context_metrics"]["cycle_delivery_accuracy"]
+        self.assertAlmostEqual(ctx["value"], 83.3, places=1)
+        self.assertTrue(ctx["is_manual"])
+        self.assertNotIn("band", ctx)
+        self.assertNotIn("score", ctx)
+
     def test_restore_max_is_context_not_banded(self):
         self.assertIn("restore_time_max_hours", CONTEXT_METRICS)
         self.assertNotIn("restore_time_max_hours", METRIC_BANDS)
@@ -297,12 +309,14 @@ class TestCycleCarryForward(unittest.TestCase):
         self.assertEqual(ci["cycle"], "C1")
         self.assertTrue(ci["carried_forward"])
 
-    def test_cycle_delivery_accuracy_scored_with_carry_forward(self):
-        """Carried-forward cycle data should produce a cycle_delivery_accuracy score."""
+    def test_cycle_delivery_accuracy_reported_with_carry_forward(self):
+        """Carried-forward cycle data should still report cycle_delivery_accuracy as context."""
         result = score_product("alpha", "2026-01", FIXTURES, self.repos_config)
         raw = result.get("raw_metrics", {})
         self.assertIsNotNone(raw.get("cycle_delivery_accuracy"))
         self.assertAlmostEqual(raw["cycle_delivery_accuracy"], 83.3, places=1)
+        self.assertAlmostEqual(result["context_metrics"]["cycle_delivery_accuracy"]["value"], 83.3, places=1)
+        self.assertNotIn("cycle_delivery_accuracy", result["metrics"])
 
     def test_no_carry_forward_beyond_2_months(self):
         """If no cycle data within 2 months back, no carry-forward should happen."""
@@ -816,7 +830,6 @@ class TestIsManualFlag(unittest.TestCase):
             "change_failure_rate",
             "post_release_defect_rate",
             "lead_time_days",
-            "cycle_delivery_accuracy",
             "restore_time_median_hours",
         }
         for name, mdata in self._all_metrics():

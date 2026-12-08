@@ -385,6 +385,15 @@ class TestLegendVisibility(unittest.TestCase):
         assert match is not None
         return [d["label"] for d in json.loads(match.group(1))]
 
+    def test_cycle_delivery_accuracy_chart_has_no_band_lines(self):
+        html = self._render_overview_with_manual("cycle: C1\ncycle_items_committed: 18\ncycle_items_delivered: 15\n")
+        chart_id = "engmet-cycle-delivery-accuracy"
+        self.assertIn(chart_id, html)
+        self.assertEqual(self._dataset_labels(html, chart_id), ["Test Prod"])
+        self.assertIn(">context<", self._chart_card(html, chart_id))
+        self.assertIn("Planning — context, not a target", html)
+        self.assertIn("no scope-change data", html)
+
     def test_overview_shows_restore_median_and_longest_restore(self):
         html = self._render_overview_with_manual("restore_time_median_hours: 1.5\nrestore_time_max_hours: 6.0\n")
         median_id, max_id = "engmet-restore-time-median-hours", "engmet-restore-time-max-hours"

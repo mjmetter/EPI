@@ -234,7 +234,7 @@ You help engineering leaders understand productivity trends across product group
 ## Dashboard structure — three tabs
 
 ### Tab 1: DORA Metrics
-Four groups of banded outcome metrics, then throughput context. One 13-month trend chart per metric,
+Three groups of banded outcome metrics (delivery, quality, team health), then planning and throughput as unbanded context. One 13-month trend chart per metric,
 one line per product pillar.
 Solid lines = automated (from git). Dashed lines = manually entered (from monthly YAML — less precise).
 Charts marked "manual" in the header rely on manual input and may be incomplete.
@@ -250,12 +250,13 @@ Charts marked "manual" in the header rely on manual input and may be incomplete.
 - Post-Release Defect Rate — post-release defects / features shipped (manual, often missing)
 - Rework Rate — % commits that revert or redo recent work (automated)
 
-**Planning**
-- Cycle Delivery Accuracy — % planned work delivered on time (manual, currently missing)
-
 **Team Health**
 - Bus Factor — min engineers whose loss halts a repo (automated)
 - Knowledge Distribution — % repos with multiple active contributors (automated)
+
+**Planning — context, not a target** (unbanded)
+- Cycle Delivery Accuracy — % of committed cycle items delivered (manual, currently missing). Banding it rewards
+  teams that commit to less, so it is shown with its trend only. EPI collects no scope-change data, so it stands alone.
 
 **Throughput — context, not targets** (unbanded; volume is not productivity)
 - Commits per Engineer — non-bot commits / headcount (automated)
@@ -1604,12 +1605,12 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
         "metrics": ["post_release_defect_rate", "rework_rate"],
     },
     {
-        "label": "Planning",
-        "metrics": ["cycle_delivery_accuracy"],
-    },
-    {
         "label": "Team Health",
         "metrics": ["bus_factor", "knowledge_distribution"],
+    },
+    {
+        "label": "Planning — context, not a target",
+        "metrics": ["cycle_delivery_accuracy"],
     },
     {
         "label": "Throughput — context, not targets",
@@ -1633,14 +1634,14 @@ _CATEGORY_DESCRIPTIONS: dict[str, str] = {
         "Post-Release Defect Rate requires manual input from release defect logs and shows &#8212; until "
         "it is available."
     ),
-    "Planning": (
-        "<strong>How predictable delivery is.</strong> "
-        "Cycle Delivery Accuracy requires manual input from sprint planning data and shows &#8212; until "
-        "it is available."
-    ),
     "Team Health": (
         "<strong>Team sustainability and resilience.</strong> "
         "Bus Factor and Knowledge Distribution are automated from Git (contributor spread across repos)."
+    ),
+    "Planning — context, not a target": (
+        "<strong>Banding planning accuracy rewards teams that commit to less.</strong> "
+        "Shown with its trend, no band. EPI collects no scope-change data, so it is shown on its own. "
+        "Requires manual input from sprint planning data and shows &#8212; until it is available."
     ),
     "Throughput — context, not targets": (
         "<strong>Volume is not productivity.</strong> "
@@ -1685,7 +1686,7 @@ _METRIC_DESCRIPTIONS: dict[str, str] = {
     "rework_rate": "% of commits that revert, fix, or redo recent work — lower indicates higher first-time quality.",
     "lead_time_days": "Average days from commit to production deployment — lower means faster flow.",
     "cycle_delivery_accuracy": (
-        "% of planned cycle work delivered on time — measures planning reliability and execution predictability."
+        "% of committed cycle items delivered — context only, not a target: a band would reward committing to less."
     ),
     "restore_time_median_hours": (
         "Median hours to restore service after a sev1/sev2 incident — lower is better. "
