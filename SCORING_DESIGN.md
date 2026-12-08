@@ -21,12 +21,12 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 | Rework rate (%) | > 35% | 25–35% | 15–25% | < 15% |
 | Lead time (days) | > 21 | 7–21 | 3–7 | < 3 |
 | Cycle delivery accuracy (%) | < 55% | 55–70% | 70–85% | ≥ 85% |
-| MTTR (hours) | > 12h | 4–12h | 1–4h | < 1h |
+| Time to restore, median (hours) | > 12h | 4–12h | 1–4h | < 1h |
 | Bus factor | ≤ 1 | 2 | 3 | ≥ 4 |
 | Knowledge distribution (%) | < 40% | 40–60% | 60–80% | ≥ 80% |
 
 **Threshold sources:**
-- **Deployment frequency, lead time, CFR, MTTR**: aligned with DORA 2024 industry benchmarks (elite performers ship multiple times per day; we use monthly granularity so bands are compressed accordingly).
+- **Deployment frequency, lead time, CFR, time to restore**: aligned with DORA 2024 industry benchmarks (elite performers ship multiple times per day; we use monthly granularity so bands are compressed accordingly).
 - **Rework rate**: calibrated from 14 months of real-world git data across four product groups.
 - **Commit intentionality**: pre-AI baseline from the same 14-month dataset. Bands are expected to shift upward as AI adoption matures — Elite threshold of 55% reflects early-AI maturity, not a ceiling.
 - **Cycle delivery accuracy**: 85% Elite threshold is intentionally demanding. Teams that routinely hit 85%+ have genuinely reliable sprint forecasting; 70–85% (Happy) reflects normal healthy variance.
@@ -39,6 +39,8 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 **Linear interpolation:** scores within a band are interpolated linearly between the band's min and max score. A metric at the midpoint of the Happy band scores ~79, not 70 or 89.
 
 **Confidence weighting (extract_metric_values):** metrics with small sample sizes (e.g., cycle_delivery_accuracy with only 3 committed items gets confidence 3/15 = 0.2) have their effective weight reduced. This is recorded in the raw metrics output for transparency but no longer affects a composite score — it exists as an audit trail.
+
+**Time to restore is a median.** Restore times are right-skewed: most incidents are fixed quickly and one is not. A mean lets that one incident decide the band; the median reports the typical restore, and the longest restore is shown beside it as unbanded context so the worst case stays visible. Illustration: restores of 0.5 / 0.8 / 1.2 / 1.5 / 20 hours give a mean of 4.8h (Acceptable), a median of 1.2h (Happy) and a longest restore of 20h (context). Since a median is never above the mean for right-skewed data, the change can only move a value into the same or a better band. The thresholds are unchanged; `examples/` holds no incident events, only pre-aggregated values, so they could not be re-calibrated against it. Files that still carry the legacy `mttr_hours` (a mean) are read as the median until re-collected.
 
 **Missing data:** null metrics are excluded from the per-metric output dict. If a metric cannot be computed (no git data, no manual input), it simply does not appear in `score_product()["metrics"]`.
 
@@ -53,8 +55,8 @@ These groupings informed the former component weights (retired in Apr 2026). The
 | Delivery Velocity | Deployment frequency, Commit intentionality |
 | Delivery Quality | Change failure rate, Post-release defect rate, Rework rate |
 | Engineering Efficiency | Lead time, Cycle delivery accuracy |
-| Engineering Health | MTTR, Bus factor, Knowledge distribution |
-| Throughput context (unbanded) | MRs per engineer, Features shipped |
+| Engineering Health | Time to restore (median), Bus factor, Knowledge distribution |
+| Throughput context (unbanded) | MRs per engineer, Features shipped, Longest restore |
 
 ---
 
@@ -67,3 +69,4 @@ These groupings informed the former component weights (retired in Apr 2026). The
 | Apr 2026 | This document created | Recurring stakeholder questions about weight rationale |
 | Apr 2026 | Composite EPI score retired; per-metric output only | Stakeholders wanted metric-level transparency instead of a single collapsed number |
 | Oct 2026 | MRs per engineer and features shipped unbanded; moved to `context_metrics` | Volume is not productivity — banding a count makes it a target |
+| Dec 2026 | MTTR (mean) replaced by time to restore (median), `restore_time_median_hours`; longest restore added as unbanded `restore_time_max_hours` | A mean of skewed restore times is decided by one incident; thresholds unchanged |

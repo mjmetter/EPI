@@ -3,4 +3,5 @@ features_shipped: 18
 rollbacks: 0
 post_release_defects: 2
 lead_time_median_days: 4.5
-mttr_hours: 1.5
+restore_time_median_hours: 1.5
+restore_time_max_hours: 3.0

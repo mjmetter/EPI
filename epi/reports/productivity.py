@@ -243,7 +243,8 @@ Charts marked "manual" in the header rely on manual input and may be incomplete.
 - Deployment Frequency — deployments/month (measured by collect-dora-metrics, else manual)
 - Lead Time in Days — median commit-to-production days (measured by collect-dora-metrics, else manual)
 - Change Failure Rate — % deployments rolled back or hotfixed (measured by collect-dora-metrics, else manual)
-- MTTR in Hours — mean time to restore after sev1/sev2 incidents (measured by collect-dora-metrics, else manual)
+- Time to Restore (Median) — median time to restore after sev1/sev2 incidents, banded (measured by collect-dora-metrics, else manual)
+- Longest Restore (context) — the longest sev1/sev2 restore of the month, shown with its trend but not banded
 
 **Quality**
 - Post-Release Defect Rate — post-release defects / features shipped (manual, often missing)
@@ -1590,7 +1591,13 @@ def _render_health_section(health: dict[str, Any], total_commits: int = 0) -> st
 _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
     {
         "label": "Delivery (DORA)",
-        "metrics": ["deployment_frequency", "lead_time_days", "change_failure_rate", "mttr_hours"],
+        "metrics": [
+            "deployment_frequency",
+            "lead_time_days",
+            "change_failure_rate",
+            "restore_time_median_hours",
+            "restore_time_max_hours",
+        ],
     },
     {
         "label": "Quality",
@@ -1616,7 +1623,8 @@ _CATEGORY_DESCRIPTIONS: dict[str, str] = {
         "<strong>How fast and how safely the team delivers to production.</strong> "
         "The four DORA metrics. collect-dora-metrics measures them from deployment and incident events "
         "(deployment frequency, median commit-to-deploy lead time, rollback/hotfix change failure rate, "
-        "sev1/sev2 MTTR); otherwise they are entered manually in the monthly YAML. "
+        "median sev1/sev2 time to restore, with the longest restore beside it as unbanded context); "
+        "otherwise they are entered manually in the monthly YAML. "
         "Each shows &#8212; without either."
     ),
     "Quality": (
@@ -1653,7 +1661,8 @@ _METRIC_DISPLAY_LABELS: dict[str, str] = {
     "rework_rate": "Rework Rate",
     "lead_time_days": "Lead Time (Days)",
     "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
-    "mttr_hours": "MTTR (Hours)",
+    "restore_time_median_hours": "Time to Restore (Median)",
+    "restore_time_max_hours": "Longest Restore (context)",
     "bus_factor": "Bus Factor",
     "knowledge_distribution": "Knowledge Distribution",
 }
@@ -1678,7 +1687,14 @@ _METRIC_DESCRIPTIONS: dict[str, str] = {
     "cycle_delivery_accuracy": (
         "% of planned cycle work delivered on time — measures planning reliability and execution predictability."
     ),
-    "mttr_hours": "Mean time to restore service after an incident in hours — lower is better.",
+    "restore_time_median_hours": (
+        "Median hours to restore service after a sev1/sev2 incident — lower is better. "
+        "The median is not moved by one outlier; the longest restore is shown separately."
+    ),
+    "restore_time_max_hours": (
+        "Longest sev1/sev2 restore of the month in hours — context only, not banded. "
+        "It shows the worst case that the median hides."
+    ),
     "bus_factor": "Minimum number of engineers whose absence would halt progress — higher means safer knowledge spread.",
     "knowledge_distribution": (
         "% of repos with more than one active contributor — higher means less single-point-of-failure risk."
@@ -1737,6 +1753,15 @@ def _get_band_threshold_datasets(metric_name: str) -> list[dict[str, Any]]:
             )
 
     return datasets
+
+
+def _badge(text: str) -> str:
+    """Small outlined tag shown after a chart title (manual input, context-only)."""
+    return (
+        '<span style=\'font-family:"Azeret Mono",monospace;font-size:0.68rem;'
+        "color:var(--muted);border:1px solid var(--border);border-radius:2px;"
+        f"padding:1px 5px;margin-left:6px;letter-spacing:.04em'>{text}</span>"
+    )
 
 
 def _render_engineering_metrics_section(
@@ -1971,17 +1996,12 @@ def _render_engineering_metrics_section(
                 if tip_text
                 else ""
             )
-            manual_badge = (
-                '<span style=\'font-family:"Azeret Mono",monospace;font-size:0.68rem;'
-                "color:var(--muted);border:1px solid var(--border);border-radius:2px;"
-                "padding:1px 5px;margin-left:6px;letter-spacing:.04em'>manual</span>"
-                if metric_name in manual_metrics
-                else ""
-            )
+            manual_badge = _badge("manual") if metric_name in manual_metrics else ""
+            context_badge = _badge("context") if metric_name in CONTEXT_METRICS else ""
             cat_cards.append(
                 f'<div class="chart-card">'
                 f'<div class="chart-card-header">'
-                f"<h2>{_esc(metric_label)}{manual_badge}{tip_html}</h2>"
+                f"<h2>{_esc(metric_label)}{context_badge}{manual_badge}{tip_html}</h2>"
                 f"</div>"
                 f'<div class="chart-wrapper"><canvas id="{chart_id}"></canvas></div>'
                 f"</div>"

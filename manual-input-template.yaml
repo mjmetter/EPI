@@ -4,7 +4,7 @@
 # cannot yet be automated. Takes ~5 minutes.
 #
 # deployment_frequency, rollbacks, lead_time_median_days, incidents and
-# mttr_hours can be measured instead: run `collect-dora-metrics` and it fills
+# restore_time_median_hours and restore_time_max_hours can be measured instead: run `collect-dora-metrics` and it fills
 # them in (listing them under `measured:`) while keeping everything else here.
 #
 # Save as: products/<product>/manual-YYYY-MM.yaml
@@ -55,10 +55,13 @@ incidents:
   sev2: 0                     # Major: significant functionality impaired
   sev3: 0                     # Minor: degraded but functional
 
-mttr_hours: 0.0               # Mean time to restore service (hours)
+restore_time_median_hours: 0.0  # Median time to restore service (hours), banded
+restore_time_max_hours: 0.0     # Longest restore of the month (hours), shown as context, not banded
                               # Source: PagerDuty or incident tracker
-                              # Calculate: average of (resolved_at - created_at) for all incidents
-                              # If no incidents this month, leave as 0 (will be scored as Elite)
+                              # Calculate over sev1 + sev2 incidents: (resolved_at - created_at), then
+                              # take the median and the maximum
+                              # If no incidents this month, leave both as 0 (will be scored as Elite)
+                              # Older files with `mttr_hours` (a mean) still load: it is read as the median
 
 # ─── Notes ─────────────────────────────────────────────────────────────────────
 

@@ -361,6 +361,44 @@ class TestLegendVisibility(unittest.TestCase):
         self.assertLess(html.index("Delivery (DORA)"), html.index("Throughput — context, not targets"))
         self.assertIn("Volume is not productivity", html)
 
+    def _render_overview_with_manual(self, manual_yaml: str) -> str:
+        with tempfile.TemporaryDirectory() as base:
+            base_dir = Path(base)
+            product_dir = base_dir / "products" / "testprod"
+            product_dir.mkdir(parents=True)
+            (product_dir / "2026-01_core.json").write_text(json.dumps(self._make_repo_json("core", "2026-01")))
+            (product_dir / "manual-2026-01.yaml").write_text(manual_yaml)
+            (base_dir / "repos.yaml").write_text("products:\n  testprod:\n    display_name: Test Prod\n")
+            return render_overview_page(["testprod"], {"testprod": "Test Prod"}, base_dir, ["2026-01"])
+
+    @staticmethod
+    def _chart_card(html: str, chart_id: str) -> str:
+        """The header markup of the chart card that owns canvas *chart_id*."""
+        card_start = html.rindex('<div class="chart-card">', 0, html.index(f'<canvas id="{chart_id}">'))
+        return html[card_start : html.index(f'<canvas id="{chart_id}">')]
+
+    @staticmethod
+    def _dataset_labels(html: str, chart_id: str) -> list[str]:
+        """Labels of the Chart.js datasets of chart *chart_id* (band lines start with _band_)."""
+        start = html.index(f"getElementById('{chart_id}')")
+        match = re.compile(r"datasets: (\[.*\])\n").search(html, start)
+        assert match is not None
+        return [d["label"] for d in json.loads(match.group(1))]
+
+    def test_overview_shows_restore_median_and_longest_restore(self):
+        html = self._render_overview_with_manual("restore_time_median_hours: 1.5\nrestore_time_max_hours: 6.0\n")
+        median_id, max_id = "engmet-restore-time-median-hours", "engmet-restore-time-max-hours"
+        self.assertIn(median_id, html)
+        self.assertIn(max_id, html)
+        self.assertIn("Time to Restore (Median)", self._chart_card(html, median_id))
+        self.assertIn("Longest Restore", self._chart_card(html, max_id))
+        # The median is banded; the longest restore is context only
+        self.assertTrue(any(lb.startswith("_band_") for lb in self._dataset_labels(html, median_id)))
+        self.assertEqual(self._dataset_labels(html, max_id), ["Test Prod"])
+        self.assertIn(">context<", self._chart_card(html, max_id))
+        self.assertNotIn(">context<", self._chart_card(html, median_id))
+        self.assertNotIn("MTTR", html)
+
 
 def _make_repo_json_full(
     repo: str,

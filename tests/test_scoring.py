@@ -108,7 +108,7 @@ class TestScoreProduct(unittest.TestCase):
         metrics = result.get("metrics", {})
         self.assertNotIn("deployment_frequency", metrics)
         self.assertNotIn("lead_time_days", metrics)
-        self.assertNotIn("mttr_hours", metrics)
+        self.assertNotIn("restore_time_median_hours", metrics)
 
         # Git-derived metrics should be present
         raw = result.get("raw_metrics", {})
@@ -130,12 +130,20 @@ class TestScoreProduct(unittest.TestCase):
         # features_shipped is still the denominator of the (banded) defect rate
         self.assertIn("post_release_defect_rate", result["metrics"])
 
+    def test_restore_max_is_context_not_banded(self):
+        self.assertIn("restore_time_max_hours", CONTEXT_METRICS)
+        self.assertNotIn("restore_time_max_hours", METRIC_BANDS)
+        self.assertIn("restore_time_median_hours", METRIC_BANDS)
+        self.assertNotIn("mttr_hours", METRIC_BANDS)
+
     def test_product_report_labels_volume_as_context(self):
         result = score_product("alpha", "2025-12", FIXTURES, self.repos_config)
         md = generate_product_report(result)
-        self.assertIn("## Throughput Context", md)
+        self.assertIn("## Context (unbanded)", md)
         self.assertIn("Volume is not productivity", md)
+        self.assertIn("Time to restore (median)", md)
         legend = md.split("## Band Thresholds", 1)[1]
+        self.assertIn("Time to restore (median)", legend)
         self.assertNotIn("Mrs Per Engineer", legend)
         self.assertNotIn("Features Shipped", legend)
 
@@ -374,7 +382,8 @@ class TestExtractMetricValues(unittest.TestCase):
             "lead_time_median_days": 5.0,
             "cycle_items_committed": 18,
             "cycle_items_delivered": 15,
-            "mttr_hours": 2.5,
+            "restore_time_median_hours": 2.5,
+            "restore_time_max_hours": 7.0,
         }
         base.update(overrides)
         return base
@@ -390,7 +399,8 @@ class TestExtractMetricValues(unittest.TestCase):
             "rework_rate",
             "lead_time_days",
             "cycle_delivery_accuracy",
-            "mttr_hours",
+            "restore_time_median_hours",
+            "restore_time_max_hours",
             "mrs_per_engineer",
             "bus_factor",
             "knowledge_distribution",
@@ -398,13 +408,27 @@ class TestExtractMetricValues(unittest.TestCase):
             self.assertIsNotNone(metrics[key], f"{key} should not be None")
 
     def test_git_only_manual_metrics_none(self):
-        """Git-only (no manual): deploy, lead_time, mttr are None."""
+        """Git-only (no manual): deploy, lead_time, restore time are None."""
         metrics, _ = extract_metric_values(self._make_git_data(), {})
         self.assertIsNone(metrics["deployment_frequency"])
         self.assertIsNone(metrics["lead_time_days"])
-        self.assertIsNone(metrics["mttr_hours"])
+        self.assertIsNone(metrics["restore_time_median_hours"])
+        self.assertIsNone(metrics["restore_time_max_hours"])
         self.assertIsNotNone(metrics["mrs_per_engineer"])
         self.assertIsNotNone(metrics["rework_rate"])
+
+    def test_restore_time_prefers_new_key_over_legacy(self):
+        metrics, _ = extract_metric_values(
+            self._make_git_data(),
+            self._make_manual_data(restore_time_median_hours=1.2, mttr_hours=4.8),
+        )
+        self.assertEqual(metrics["restore_time_median_hours"], 1.2)
+
+    def test_legacy_mttr_hours_is_fallback_for_restore_median(self):
+        manual = {"mttr_hours": 4.8}
+        metrics, _ = extract_metric_values(self._make_git_data(), manual)
+        self.assertEqual(metrics["restore_time_median_hours"], 4.8)
+        self.assertIsNone(metrics["restore_time_max_hours"])
 
     def test_change_failure_rate_derived(self):
         """change_failure_rate = rollbacks / deploy_freq * 100."""
@@ -468,6 +492,22 @@ class TestExtractMetricValues(unittest.TestCase):
         del manual["features_shipped"]
         metrics, _ = extract_metric_values(self._make_git_data(), manual)
         self.assertEqual(metrics["features_shipped"], 15)  # from git tickets
+
+
+class TestLegacyKeys(unittest.TestCase):
+    """Files written before a key was renamed still load (tests/fixtures/alpha keeps the old keys)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repos_config = load_repos_config(FIXTURES)
+
+    def test_legacy_mttr_hours_scores_as_restore_median(self):
+        result = score_product("alpha", "2026-01", FIXTURES, self.repos_config)
+        m = result["metrics"]["restore_time_median_hours"]
+        self.assertEqual(m["value"], 1.5)
+        self.assertEqual(m["band"], "Happy")
+        self.assertEqual(m["prev_value"], 2.5)
+        self.assertNotIn("mttr_hours", result["metrics"])
 
 
 class TestPreviousMonth(unittest.TestCase):
@@ -777,7 +817,7 @@ class TestIsManualFlag(unittest.TestCase):
             "post_release_defect_rate",
             "lead_time_days",
             "cycle_delivery_accuracy",
-            "mttr_hours",
+            "restore_time_median_hours",
         }
         for name, mdata in self._all_metrics():
             if name in manual_metrics:

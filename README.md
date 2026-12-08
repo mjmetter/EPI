@@ -40,7 +40,7 @@ To run against your own data, copy `repos.yaml.example` → `repos.yaml`, popula
 
 ## Productivity Dashboard
 
-A standalone static dashboard for monthly engineering reviews with teams and leadership. It combines DORA metrics with per-metric bands (deployment frequency, lead time, change failure rate, MTTR), a YoY deep-dive, AI tool spend tracking, and team throughput trends as context.
+A standalone static dashboard for monthly engineering reviews with teams and leadership. It combines DORA metrics with per-metric bands (deployment frequency, lead time, change failure rate, time to restore), a YoY deep-dive, AI tool spend tracking, and team throughput trends as context.
 
 ```bash
 generate-productivity-report
@@ -65,12 +65,15 @@ These are the metrics EPI scores, each with its own band and trend:
 | Deployment Frequency | Successful production deployments per month (DORA) |
 | Lead Time | Median time from commit to the deployment that shipped it (DORA) |
 | Change Failure Rate | % of deployments that were a rollback or hotfix (DORA) |
-| MTTR | Mean time to restore after a sev1/sev2 incident (DORA) |
+| Time to Restore (median) | Median time to restore after a sev1/sev2 incident. Counts all sev1/sev2 incidents, broader than DORA's failed deployment recovery time |
 | Rework Rate | bugfix commits / (feature + bugfix commits) |
 | Post-Release Defect Rate | defects reported after release / features shipped |
 
 Team health (bus factor, knowledge distribution) and planning (cycle delivery accuracy)
-are scored the same way. See [EPI Scoring](#epi-scoring-score-epi).
+are scored the same way.
+
+The longest restore of the month sits beside the median as unbanded context: a median
+is not moved by one bad incident, so the worst case needs a place of its own. See [EPI Scoring](#epi-scoring-score-epi).
 
 ### Throughput: context, not targets
 
@@ -104,7 +107,7 @@ headcount, never a per-person figure.
 |---------|--------|---------|
 | `collect-git-metrics` | `epi.collectors.git_metrics` | Collects 9 git/GitLab metrics per repo → `products/<product>/YYYY-MM_<repo>.json` |
 | `collect-repo-health` | `epi.collectors.repo_health` | Collects AI Readiness + AI Adoption metrics → `products/<product>/health-YYYY-MM_<repo>.json` |
-| `collect-dora-metrics` | `epi.collectors.dora` | Measures deployment frequency, change failure rate, lead time and MTTR from deployment/incident events → `products/<product>/manual-YYYY-MM.yaml` |
+| `collect-dora-metrics` | `epi.collectors.dora` | Measures deployment frequency, change failure rate, lead time and time to restore (median and longest) from deployment/incident events → `products/<product>/manual-YYYY-MM.yaml` |
 | `record-dora-event` | `epi.collectors.dora` | Appends a deployment or incident event from CI/CD → `products/<product>/dora-events.jsonl` |
 | `score-epi` | `epi.scoring` | Scoring engine — reads metrics JSON + manual YAML, applies band interpolation |
 | `generate-productivity-report` | `epi.reports.productivity` | Productivity dashboard — team trends, drilldowns, chat |
@@ -162,7 +165,7 @@ engineering-productivity-index/
 │       ├── YYYY-MM_<repo>.json        # Git metrics (auto — scheduled CI)
 │       ├── health-YYYY-MM_<repo>.json # AI readiness/adoption (auto — scheduled CI)
 │       ├── dora-events.jsonl          # Deployment/incident events (record-dora-event)
-│       └── manual-YYYY-MM.yaml        # Deployments, incidents, MTTR (measured or manager-provided)
+│       └── manual-YYYY-MM.yaml        # Deployments, incidents, time to restore (measured or manager-provided)
 └── reports/                           # Git-ignored; regenerated from products/
     ├── productivity.html
     ├── productivity_<product>.html
@@ -285,7 +288,7 @@ stops marking those metrics as manual); every other field in the file is kept.
 | Deployment Frequency | Successful deployments to the production environment in the month |
 | Change Failure Rate | Deployments that were a rollback (redeploy of an older SHA, or flagged `--rollback`) or a hotfix (ref matches `hotfix_ref_pattern`), divided by deployments |
 | Lead Time | Median time from each commit's author date to the deployment that first shipped it (merge commits excluded) |
-| MTTR | Mean open → resolve time of sev1 + sev2 incidents opened in the month |
+| Time to Restore | Median (and longest) open → resolve time of sev1 + sev2 incidents opened in the month |
 | Incidents | Incidents opened in the month, by severity |
 
 Each product picks its event sources under `dora:` in `repos.yaml` (see
@@ -312,9 +315,9 @@ collect-dora-metrics --product app_a --month 2026-03 [--dry-run]
 
 ### EPI Scoring (`score-epi`)
 
-Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 10 scored metrics cover delivery (deployment frequency, lead time, commit intentionality), quality (change failure rate, post-release defect rate, rework rate), planning (cycle delivery accuracy), and health (MTTR, bus factor, knowledge distribution).
+Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 10 scored metrics cover delivery (deployment frequency, lead time, commit intentionality), quality (change failure rate, post-release defect rate, rework rate), planning (cycle delivery accuracy), and health (time to restore, bus factor, knowledge distribution).
 
-Volume metrics (MRs per engineer, features shipped) are reported alongside as unbanded context: they get no score or band, so they can't become targets.
+Volume metrics (MRs per engineer, features shipped) and the longest restore of the month are reported alongside as unbanded context: they get no score or band, so they can't become targets.
 
 Band thresholds: **Elite** 90–100 · **Happy** 70–89 · **Acceptable** 50–69 · **Concerning** 0–49
 
