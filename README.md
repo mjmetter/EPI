@@ -81,6 +81,12 @@ Cycle delivery accuracy (% of committed cycle items delivered) is shown with its
 has no band: a band rewards teams that commit to less. EPI collects no scope-change data,
 so the number stands on its own and says nothing about whether the plan was a good one.
 
+### Commit mix: context, not targets
+
+Commit intentionality (% of commits classified as feature, bugfix or test) comes from
+commit-message classification. AI tools write tidy commit messages for free, so a band
+would reward message style, not work. It is charted with its trend and has no band.
+
 ### Throughput: context, not targets
 
 **Volume is not productivity.** These show capacity shifts (e.g. after a reorg or a
@@ -99,7 +105,7 @@ headcount, never a per-person figure.
 - 13-month rolling window — always shows true year-over-year comparison
 - Overview:
   - Product filter checkboxes toggle chart datasets live; YoY badge per chart
-  - Engineering metrics section — opens with the four DORA metrics, then quality and team health, each with band indicators and month-over-month delta per product; planning and throughput charts come last, unbanded, as context
+  - Engineering metrics section — opens with the four DORA metrics, then quality and team health, each with band indicators and month-over-month delta per product; planning, commit mix and throughput charts come last, unbanded, as context
   - YoY deep-dive section — delta tables, trendlines, and residual analysis across the full archive history (not limited to 13 months)
   - AI spend stacked bar chart — LiteLLM, Cursor, and OpenAI cost by month from `ai-spend.yaml`; dual-axis active-users overlay
 - Product page: sortable repo table (commits / contributors / MRs / lines); support repos collapsed
@@ -321,9 +327,9 @@ collect-dora-metrics --product app_a --month 2026-03 [--dry-run]
 
 ### EPI Scoring (`score-epi`)
 
-Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 9 scored metrics cover delivery (deployment frequency, lead time, commit intentionality), quality (change failure rate, post-release defect rate, rework rate), and health (time to restore, bus factor, knowledge distribution).
+Each metric scores 0–100 via band interpolation. No composite score — each metric is reported individually with its value, band, and month-over-month comparison. The 8 scored metrics cover delivery (deployment frequency, lead time), quality (change failure rate, post-release defect rate, rework rate), and health (time to restore, bus factor, knowledge distribution).
 
-Volume metrics (MRs per engineer, features shipped), cycle delivery accuracy and the longest restore of the month are reported alongside as unbanded context: they get no score or band, so they can't become targets.
+Volume metrics (MRs per engineer, features shipped), commit intentionality (% of commits classified as feature, bugfix or test), cycle delivery accuracy and the longest restore of the month are reported alongside as unbanded context: they get no score or band, so they can't become targets.
 
 Band thresholds: **Elite** 90–100 · **Happy** 70–89 · **Acceptable** 50–69 · **Concerning** 0–49
 

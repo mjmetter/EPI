@@ -385,6 +385,17 @@ class TestLegendVisibility(unittest.TestCase):
         assert match is not None
         return [d["label"] for d in json.loads(match.group(1))]
 
+    def test_overview_charts_commit_intentionality_as_context(self):
+        html = self._render_overview_with_manual("deployment_frequency: 4\n")
+        chart_id = "engmet-commit-intentionality"
+        self.assertIn(chart_id, html)
+        self.assertEqual(self._dataset_labels(html, chart_id), ["Test Prod"])
+        self.assertIn(">context<", self._chart_card(html, chart_id))
+        self.assertIn("Commit mix — context, not targets", html)
+        self.assertIn("reward message style", html)
+        categories = [c["label"] for c in _mod._ENGINEERING_METRIC_CATEGORIES]
+        self.assertLess(categories.index("Commit mix — context, not targets"), categories.index(categories[-1]))
+
     def test_cycle_delivery_accuracy_chart_has_no_band_lines(self):
         html = self._render_overview_with_manual("cycle: C1\ncycle_items_committed: 18\ncycle_items_delivered: 15\n")
         chart_id = "engmet-cycle-delivery-accuracy"

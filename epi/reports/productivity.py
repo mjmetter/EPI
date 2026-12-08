@@ -234,7 +234,7 @@ You help engineering leaders understand productivity trends across product group
 ## Dashboard structure — three tabs
 
 ### Tab 1: DORA Metrics
-Three groups of banded outcome metrics (delivery, quality, team health), then planning and throughput as unbanded context. One 13-month trend chart per metric,
+Three groups of banded outcome metrics (delivery, quality, team health), then planning, commit mix and throughput as unbanded context. One 13-month trend chart per metric,
 one line per product pillar.
 Solid lines = automated (from git). Dashed lines = manually entered (from monthly YAML — less precise).
 Charts marked "manual" in the header rely on manual input and may be incomplete.
@@ -257,6 +257,10 @@ Charts marked "manual" in the header rely on manual input and may be incomplete.
 **Planning — context, not a target** (unbanded)
 - Cycle Delivery Accuracy — % of committed cycle items delivered (manual, currently missing). Banding it rewards
   teams that commit to less, so it is shown with its trend only. EPI collects no scope-change data, so it stands alone.
+
+**Commit mix — context, not targets** (unbanded)
+- Commit Intentionality — % of commits classified as feature, bugfix or test (automated). AI tools write tidy commit
+  messages for free, so a band would reward message style, not work.
 
 **Throughput — context, not targets** (unbanded; volume is not productivity)
 - Commits per Engineer — non-bot commits / headcount (automated)
@@ -1613,6 +1617,10 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
         "metrics": ["cycle_delivery_accuracy"],
     },
     {
+        "label": "Commit mix — context, not targets",
+        "metrics": ["commit_intentionality"],
+    },
+    {
         "label": "Throughput — context, not targets",
         "metrics": ["commits_per_engineer", "mrs_per_engineer", "features_shipped"],
     },
@@ -1642,6 +1650,11 @@ _CATEGORY_DESCRIPTIONS: dict[str, str] = {
         "<strong>Banding planning accuracy rewards teams that commit to less.</strong> "
         "Shown with its trend, no band. EPI collects no scope-change data, so it is shown on its own. "
         "Requires manual input from sprint planning data and shows &#8212; until it is available."
+    ),
+    "Commit mix — context, not targets": (
+        "<strong>What the commits were.</strong> "
+        "From commit-message classification. AI tools write tidy commit messages for free, "
+        "so a band would reward message style, not work. Context only."
     ),
     "Throughput — context, not targets": (
         "<strong>Volume is not productivity.</strong> "
@@ -1678,8 +1691,8 @@ _METRIC_DESCRIPTIONS: dict[str, str] = {
         "context only, and the denominator of the post-release defect rate."
     ),
     "commit_intentionality": (
-        "% of commits with a clear intent prefix (feature, bugfix, test) — "
-        "higher means more deliberate, purposeful work."
+        "% of commits classified as feature, bugfix or test (not other or maintenance) — "
+        "context only: it reflects commit-message style as much as the work."
     ),
     "change_failure_rate": "% of deployments that cause an incident or rollback — lower is better.",
     "post_release_defect_rate": "Defects reported after release / features shipped — lower is better.",

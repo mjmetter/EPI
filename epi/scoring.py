@@ -57,18 +57,6 @@ METRIC_BANDS = {
             {"name": "Concerning", "min_val": 35, "max_val": 100, "min_score": 0, "max_score": 49},
         ],
     },
-    "commit_intentionality": {
-        # % of commits classified as feature, bugfix, or test (not "other" / maintenance).
-        # Measures whether commits represent deliberate, purposeful work.
-        # Pre-AI teams: ~30-40% typical. AI-mature teams: 40-60%+.
-        "direction": "higher",
-        "bands": [
-            {"name": "Concerning", "min_val": 0, "max_val": 25, "min_score": 0, "max_score": 49},
-            {"name": "Acceptable", "min_val": 25, "max_val": 40, "min_score": 50, "max_score": 69},
-            {"name": "Happy", "min_val": 40, "max_val": 55, "min_score": 70, "max_score": 89},
-            {"name": "Elite", "min_val": 55, "max_val": 100, "min_score": 90, "max_score": 100},
-        ],
-    },
     # Engineering Efficiency
     "lead_time_days": {
         "direction": "lower",
@@ -111,14 +99,16 @@ METRIC_BANDS = {
 
 
 # Metrics reported as context only: volume (volume is not productivity), the longest
-# restore of the month, and planning accuracy (a band rewards committing to less). They explain movements in the banded metrics above but are
-# never scored or banded. features_shipped is still extracted because
-# post_release_defect_rate divides by it.
+# restore of the month, planning accuracy (a band rewards committing to less) and commit
+# intentionality (AI tools write tidy commit messages for free). They explain movements
+# in the banded metrics above but are never scored or banded. features_shipped is still
+# extracted because post_release_defect_rate divides by it.
 CONTEXT_METRICS: tuple[str, ...] = (
     "mrs_per_engineer",
     "features_shipped",
     "restore_time_max_hours",
     "cycle_delivery_accuracy",
+    "commit_intentionality",
 )
 
 
@@ -563,17 +553,18 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
             scored_metrics["bus_factor"] = score_metric("bus_factor", bus_value)
         if kd_modules > 0:
             scored_metrics["knowledge_distribution"] = score_metric("knowledge_distribution", kd_pct)
+        # Reported per repo as context, not scored (see CONTEXT_METRICS)
         total_cc = sum(classification.values())
-        if total_cc > 0:
-            intentional_pct = round(
+        intentional_pct = (
+            round(
                 (classification.get("feature", 0) + classification.get("bugfix", 0) + classification.get("test", 0))
                 / total_cc
                 * 100,
                 1,
             )
-            scored_metrics["commit_intentionality"] = score_metric("commit_intentionality", intentional_pct)
-        else:
-            intentional_pct = None
+            if total_cc > 0
+            else None
+        )
 
         # Load health data if available
         health_file = product_dir / f"health-{month}_{repo_name}.json"
@@ -772,12 +763,24 @@ def _band_threshold_str(metric_name: str, band_name: str, bands_by_name: dict[st
         return f"{lo}–{hi}"
 
 
+_PERCENT_METRICS: frozenset[str] = frozenset(
+    {
+        "change_failure_rate",
+        "post_release_defect_rate",
+        "rework_rate",
+        "cycle_delivery_accuracy",
+        "commit_intentionality",
+        "knowledge_distribution",
+    }
+)
+
+
 def _metric_value_str(metric_name: str, value: Any) -> str:
     """Format a metric value with units for display."""
     if value is None:
         return "—"
     val_str = f"{value:.1f}" if isinstance(value, float) else str(value)
-    if "rate" in metric_name or "accuracy" in metric_name or metric_name == "knowledge_distribution":
+    if metric_name in _PERCENT_METRICS:
         val_str += "%"
     elif metric_name.startswith("restore_time_"):
         val_str += "h"
@@ -926,7 +929,6 @@ def generate_board_report(results: list, month: str) -> str:
     # Build header
     short_names = {
         "deployment_frequency": "Deploy Freq",
-        "commit_intentionality": "Intentionality",
         "change_failure_rate": "CFR",
         "post_release_defect_rate": "Defect Rate",
         "rework_rate": "Rework",

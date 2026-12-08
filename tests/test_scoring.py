@@ -8,6 +8,7 @@ from epi.config import load_repos_config
 from epi.scoring import (
     CONTEXT_METRICS,
     METRIC_BANDS,
+    _metric_value_str,
     _previous_month,
     extract_metric_values,
     generate_board_report,
@@ -224,7 +225,6 @@ class TestScoreProduct(unittest.TestCase):
             "rework_rate",
             "bus_factor",
             "knowledge_distribution",
-            "commit_intentionality",
         }
         for key in expected_keys:
             self.assertIn(key, metrics, f"Expected metric key '{key}' in result['metrics']")
@@ -778,33 +778,33 @@ class TestCommitIntentionality(unittest.TestCase):
         self.assertIsNone(metrics["commit_intentionality"])
 
     def test_commit_intentionality_all_other(self):
-        """All 'other' commits → 0% intentionality → Concerning band."""
+        """All 'other' commits → 0% intentionality."""
         git_data = self._git_data_with_classification(
             feature=0, bugfix=0, test=0, other=50, tooling=0, maintenance=0, docs=0
         )
         metrics, _ = extract_metric_values(git_data, {})
         self.assertAlmostEqual(metrics["commit_intentionality"], 0.0, places=1)
-        scored = score_metric("commit_intentionality", 0.0)
-        self.assertEqual(scored["band"], "Concerning")
 
-    def test_commit_intentionality_elite_band(self):
-        """≥ 55% intentional → Elite band."""
-        scored = score_metric("commit_intentionality", 60.0)
-        self.assertEqual(scored["band"], "Elite")
+    def test_commit_intentionality_is_context(self):
+        """AI tools write tidy commit messages for free, so a band would reward message style."""
+        self.assertIn("commit_intentionality", CONTEXT_METRICS)
+        self.assertNotIn("commit_intentionality", METRIC_BANDS)
+        self.assertEqual(score_metric("commit_intentionality", 60.0)["band"], "Unknown")
 
-    def test_commit_intentionality_happy_band(self):
-        """40-55% intentional -> Happy band."""
-        scored = score_metric("commit_intentionality", 47.0)
-        self.assertEqual(scored["band"], "Happy")
+        result = score_product("alpha", "2025-12", FIXTURES, load_repos_config(FIXTURES))
+        self.assertNotIn("commit_intentionality", result["metrics"])
+        ctx = result["context_metrics"]["commit_intentionality"]
+        self.assertIsNotNone(ctx["value"])
+        self.assertNotIn("band", ctx)
+        self.assertFalse(ctx["is_manual"])
 
-    def test_commit_intentionality_acceptable_band(self):
-        """25-40% intentional -> Acceptable band."""
-        scored = score_metric("commit_intentionality", 33.0)
-        self.assertEqual(scored["band"], "Acceptable")
+        # Per-repo: the value is still reported, but never scored
+        for repo in result["repos"]:
+            self.assertNotIn("commit_intentionality", repo["scored_metrics"])
+        self.assertTrue(any(r["commit_intentionality"] is not None for r in result["repos"]))
 
-    def test_commit_intentionality_in_metric_bands(self):
-        """commit_intentionality must have a bands entry."""
-        self.assertIn("commit_intentionality", METRIC_BANDS)
+    def test_commit_intentionality_shown_as_percent(self):
+        self.assertEqual(_metric_value_str("commit_intentionality", 60.0), "60.0%")
 
 
 class TestIsManualFlag(unittest.TestCase):
