@@ -1138,3 +1138,73 @@ class TestContributorPrivacy(unittest.TestCase):
             self.assertIn("productivity_alpha_ci-tools.html", links)
             for link in links:
                 self.assertTrue((Path(out) / link).exists(), f"broken link: {link}")
+
+    def _chat_context(self, page_type: str, **kwargs) -> str:
+        return _mod._build_prod_chat_context(page_type, **kwargs)
+
+    def _repo_data(self) -> dict:
+        return {
+            "commits": {"total": 31, "per_contributor": {"Alice Example": 20, "Bob Example": 10, "jenkins": 1}},
+            "commit_classification": {"feature": 20, "bugfix": 10},
+        }
+
+    def test_chat_context_omits_names_without_flag(self):
+        context = self._chat_context(
+            "repo", repo="repo-a", display_name="Alpha", months=["2026-01"], latest_data=self._repo_data()
+        )
+        self.assertNotIn("Alice Example", context)
+        self.assertNotIn("Bob Example", context)
+        self.assertNotIn("top_contributors", context)
+        # The classification still reaches the chat: only names are withheld
+        self.assertIn('"feature": 20', context)
+
+    def test_chat_context_includes_names_with_flag(self):
+        context = json.loads(
+            self._chat_context(
+                "repo",
+                repo="repo-a",
+                display_name="Alpha",
+                months=["2026-01"],
+                latest_data=self._repo_data(),
+                show_contributors=True,
+            )
+        )
+        top = context["top_contributors"]
+        self.assertEqual([c["name"] for c in top], ["Alice Example", "Bob Example"])  # bots are dropped
+        self.assertEqual(top[0]["commits"], 20)
+
+    def test_product_and_overview_chat_context_have_no_names(self):
+        """Characterisation: only the repo page can ever carry names, and only behind the flag."""
+        data = self._repo_data()
+        product = self._chat_context(
+            "product",
+            display_name="Alpha",
+            months=["2026-01"],
+            repos=["repo-a"],
+            repo_metrics={("repo-a", "2026-01"): {"commits": 31}},
+            last_month_raw={"repo-a": data},
+            show_contributors=True,
+        )
+        overview = self._chat_context(
+            "overview",
+            products=["alpha"],
+            display_names={"alpha": "Alpha"},
+            months=["2026-01"],
+            product_metrics={("alpha", "2026-01"): {"commits_per_engineer": 15.5}},
+            scored_metrics={},
+            show_contributors=True,
+        )
+        for name, context in (("product", product), ("overview", overview)):
+            self.assertNotIn("Alice Example", context, name)
+            self.assertNotIn("Bob Example", context, name)
+            self.assertNotIn("top_contributors", context, name)
+
+        # End to end, with real files: no names in the overview or product page HTML at all
+        with tempfile.TemporaryDirectory() as base:
+            base_dir = Path(base)
+            self._write_repo(base_dir)
+            (base_dir / "repos.yaml").write_text("products:\n  alpha:\n    display_name: Alpha\n")
+            overview_html = render_overview_page(["alpha"], {"alpha": "Alpha"}, base_dir, ["2026-01"])
+            product_html = render_product_page("alpha", "Alpha", base_dir, ["2026-01"])
+        self.assertNotIn("Alice Example", overview_html)
+        self.assertNotIn("Alice Example", product_html)

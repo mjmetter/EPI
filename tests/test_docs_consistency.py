@@ -118,5 +118,23 @@ class TestDoraTerminology(unittest.TestCase):
         self.assertIn("people tell you why", recommended)
 
 
+class TestChatDisclosure(unittest.TestCase):
+    def test_readme_chat_section_mentions_training_and_baked_in_key(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        bullet_start = readme.index("- **Chat panel API key")
+        bullet = readme[bullet_start : readme.index("\n\n", bullet_start)].lower()
+        for phrase in (
+            "every question",  # what is sent, and when
+            "llm provider",
+            "model training",
+            "--show-contributors",
+            "real key",  # a report with a key substituted in must not be published
+        ):
+            self.assertIn(phrase, bullet, phrase)
+        # The Features bullet points at it
+        features_line = next(line for line in readme.splitlines() if line.startswith("- **AI chat panel**"))
+        self.assertIn("(#ci)", features_line)
+
+
 if __name__ == "__main__":
     unittest.main()

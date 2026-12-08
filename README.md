@@ -136,7 +136,7 @@ headcount, never a per-person figure.
   - AI spend stacked bar chart — LiteLLM, Cursor, and OpenAI cost by month from `ai-spend.yaml`; dual-axis active-users overlay
 - Product page: sortable repo table (commits / contributors / MRs / lines); support repos collapsed
 - Repo page: per-metric line charts + commit classification breakdown + AI Readiness / AI Adoption sections (a named top-contributors card is added only with `--show-contributors`)
-- **AI chat panel** on every page — with page-specific context (metric series, repo list, classification data) baked into the system prompt
+- **AI chat panel** on every page — with page-specific context (metric series, repo list, classification data) baked into the system prompt and sent to your LLM provider with every question; see [Chat panel API key and data](#ci) before deploying
 - Archive data support — historical JSON files in `products/<product>/archive/<year>/` are included in YoY analysis automatically
 
 ## Entry Points
@@ -269,11 +269,16 @@ python3 -m pytest tests/test_productivity_report.py::TestChatIntegration -v
   (e.g. a cron job or CI runner) that calls `collect-git-metrics` + `collect-repo-health`
   across your products and commits the JSON output to `products/`. That pipeline is
   environment-specific and is not included here.
-- **Chat panel API key**: the generated HTML contains the literal placeholder
+- **Chat panel API key and data**: the generated HTML contains the literal placeholder
   `__LLM_API_KEY__` (and `__LLM_API_ENDPOINT__` for the endpoint). If you deploy the
   reports and want the in-page chat to work, substitute these at deploy time with your
   own OpenAI-compatible LLM proxy endpoint and key — do not bake real secrets into the
-  committed HTML.
+  committed HTML. The key then sits in the page, so don't publish a report with a real key
+  substituted where people outside the team can open it.
+  With every question, the panel sends the current page's numbers (metric series, repo
+  list, commit classification) to the configured LLM provider. Use an account whose
+  terms keep that data out of model training. Contributor names are only included when
+  you generate the reports with `--show-contributors`.
 
 ## Metrics Reference
 
