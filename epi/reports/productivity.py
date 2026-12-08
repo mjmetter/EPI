@@ -240,7 +240,8 @@ one line per product pillar.
 Solid lines = automated (from git). Dashed lines = manually entered (from monthly YAML — less precise).
 Charts marked "manual" in the header rely on manual input and may be incomplete.
 
-**Delivery (DORA)**
+**Delivery (DORA)** — four of DORA's five metrics. Deployment rework rate is not measured, and time to restore
+counts all sev1/sev2 incidents, which is broader than DORA's failed deployment recovery time.
 - Deployment Frequency — deployments/month (measured by collect-dora-metrics, else manual)
 - Lead Time in Days — median commit-to-production days (measured by collect-dora-metrics, else manual)
 - Change Failure Rate — % deployments rolled back or hotfixed (measured by collect-dora-metrics, else manual)
@@ -1632,9 +1633,11 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
 _CATEGORY_DESCRIPTIONS: dict[str, str] = {
     "Delivery (DORA)": (
         "<strong>How fast and how safely the team delivers to production.</strong> "
-        "The four DORA metrics. collect-dora-metrics measures them from deployment and incident events "
+        "Four of DORA&#39;s five metrics (deployment rework rate is not measured). "
+        "collect-dora-metrics measures them from deployment and incident events "
         "(deployment frequency, median commit-to-deploy lead time, rollback/hotfix change failure rate, "
-        "median sev1/sev2 time to restore, with the longest restore beside it as unbanded context); "
+        "median sev1/sev2 time to restore, with the longest restore beside it as unbanded context; "
+        "it counts all sev1/sev2 incidents, broader than DORA&#39;s failed deployment recovery time); "
         "otherwise they are entered manually in the monthly YAML. "
         "Each shows &#8212; without either."
     ),

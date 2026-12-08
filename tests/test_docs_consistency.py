@@ -67,5 +67,56 @@ class TestScoringDocs(unittest.TestCase):
             self.assertNotIn("confidence", lowered, name)
 
 
+class TestDoraTerminology(unittest.TestCase):
+    """DORA now has five metrics; EPI measures four of them, and its bands are its own."""
+
+    DOCS = (
+        "README.md",
+        "SCORING_DESIGN.md",
+        "CONTRIBUTING.md",
+        "epi/reports/productivity.py",
+        "epi/collectors/dora.py",
+    )
+
+    def test_docs_do_not_say_four_dora_metrics(self):
+        for name in self.DOCS:
+            # The revision history legitimately quotes the old wording
+            text = (
+                _scoring_design_without_history()
+                if name == "SCORING_DESIGN.md"
+                else (ROOT / name).read_text(encoding="utf-8")
+            ).lower()
+            self.assertNotIn("four dora", text, name)
+            self.assertNotIn("4 dora", text, name)
+            self.assertNotIn("dora 2024", text, name)
+
+    def test_readme_describes_five_metrics_in_two_groups(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for phrase in (
+            "five metrics",
+            "change lead time",
+            "deployment frequency",
+            "failed deployment recovery time",
+            "change failure rate",
+            "deployment rework rate",
+            "throughput",
+            "instability",
+            "https://dora.dev/guides/dora-metrics/history/",
+            "https://cd.foundation/blog/2025/10/16/dora-5-metrics/",
+        ):
+            self.assertIn(phrase.lower(), readme.lower(), phrase)
+
+    def test_scoring_design_says_bands_are_epis_own(self):
+        text = _scoring_design_without_history()
+        self.assertIn("EPI's own", text)
+        self.assertIn("not DORA's performance clusters", text)
+
+    def test_readme_recommends_developer_survey(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        recommended = readme.split("## Recommended use", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("developer survey", recommended)
+        self.assertIn("people tell you why", recommended)
+
+
 if __name__ == "__main__":
     unittest.main()

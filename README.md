@@ -13,6 +13,7 @@ EPI is built for **team-level, per-metric improvement**, not for judging people.
 - **Team-level:** every metric is a team or product aggregate. "Per engineer" metrics are team totals divided by headcount, a rate, not a personal score. Named per-person data stays off unless you pass `--show-contributors`.
 - **Per-metric:** each metric is reported on its own with its band and trend. There is deliberately no composite score, because one number hides the trade-offs between speed, quality and sustainability.
 - **For improvement:** use the trends to start conversations with the team about bottlenecks, not as targets. Metrics that become targets get gamed.
+- **With people, not instead of them:** pair the dashboard with a short developer survey: system data shows what moved, people tell you why.
 
 Don't use EPI for individual performance reviews. If your organisation has a works council or similar employee representation, involve them before rolling it out.
 
@@ -40,7 +41,7 @@ To run against your own data, copy `repos.yaml.example` → `repos.yaml`, popula
 
 ## Productivity Dashboard
 
-A standalone static dashboard for monthly engineering reviews with teams and leadership. It combines DORA metrics with per-metric bands (deployment frequency, lead time, change failure rate, time to restore), a YoY deep-dive, AI tool spend tracking, and team throughput trends as context.
+A standalone static dashboard for monthly engineering reviews with teams and leadership. It combines four of the five DORA metrics with per-metric bands (deployment frequency, lead time, change failure rate, time to restore), a YoY deep-dive, AI tool spend tracking, and team throughput trends as context.
 
 ```bash
 generate-productivity-report
@@ -55,6 +56,24 @@ reports/productivity.html                          # Overview: all products, 13 
 reports/productivity_{product}.html                # Product: one line per repo
 reports/productivity_{product}_{repo}.html         # Repo: full history + activity breakdown
 ```
+
+### DORA's five metrics, and what EPI measures
+
+DORA now describes software delivery performance with five metrics in two groups:
+
+| Group | DORA metric | EPI |
+|-------|-------------|-----|
+| Throughput | Change lead time | Yes: lead time, median commit-to-deployment (merge commits excluded) |
+| Throughput | Deployment frequency | Yes |
+| Throughput | Failed deployment recovery time | Yes, but broader: time to restore counts all sev1/sev2 incidents, not only those caused by a deployment |
+| Instability | Change failure rate | Yes: % of deployments that were a rollback or hotfix |
+| Instability | Deployment rework rate | No. EPI's bug-fix share counts bugfix commits, which is not the same thing |
+
+EPI's band names and thresholds (Elite, Happy, Acceptable, Concerning) are its own: they are calibrated to
+monthly granularity and informed by DORA's published ranges, but they are not DORA's performance clusters,
+which DORA 2025 replaced with team archetypes. Sources:
+[DORA metrics history](https://dora.dev/guides/dora-metrics/history/) and
+[the five DORA metrics](https://cd.foundation/blog/2025/10/16/dora-5-metrics/).
 
 ### Outcome metrics
 
@@ -112,7 +131,7 @@ headcount, never a per-person figure.
 - 13-month rolling window — always shows true year-over-year comparison
 - Overview:
   - Product filter checkboxes toggle chart datasets live; YoY badge per chart
-  - Engineering metrics section — opens with the four DORA metrics, then quality and team health, each with band indicators and month-over-month delta per product; planning, commit mix and throughput charts come last, unbanded, as context
+  - Engineering metrics section — opens with four of the five DORA metrics, then quality and team health, each with band indicators and month-over-month delta per product; planning, commit mix and throughput charts come last, unbanded, as context
   - YoY deep-dive section — delta tables, trendlines, and residual analysis across the full archive history (not limited to 13 months)
   - AI spend stacked bar chart — LiteLLM, Cursor, and OpenAI cost by month from `ai-spend.yaml`; dual-axis active-users overlay
 - Product page: sortable repo table (commits / contributors / MRs / lines); support repos collapsed
@@ -297,7 +316,7 @@ outcome metrics, not measures of productivity in themselves.
 
 ### DORA Metrics (`collect-dora-metrics`)
 
-Measures the four DORA metrics from real events instead of monthly estimates, and
+Measures four of the five DORA metrics from real events instead of monthly estimates, and
 writes them into `products/<product>/manual-YYYY-MM.yaml` — the file `score-epi`
 already reads. Fields it measured are listed under `measured:` (the dashboard then
 stops marking those metrics as manual); every other field in the file is kept.

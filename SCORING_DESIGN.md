@@ -23,7 +23,7 @@ Bands map metric values to scores: **Elite (90–100)**, **Happy (70–89)**, **
 | Knowledge distribution (%) | < 40% | 40–60% | 60–80% | ≥ 80% |
 
 **Threshold sources:**
-- **Deployment frequency, lead time, CFR, time to restore**: aligned with DORA 2024 industry benchmarks (elite performers ship multiple times per day; we use monthly granularity so bands are compressed accordingly).
+- **Deployment frequency, lead time, CFR, time to restore**: band names and thresholds are EPI's own, calibrated to monthly granularity and informed by DORA's published ranges (elite performers ship multiple times per day, so bands are compressed accordingly). They are not DORA's performance clusters; DORA 2025 replaced the elite/high/medium/low clusters with team archetypes.
 - **Bus factor, knowledge distribution**: set from first principles. A bus factor of 1 is objectively a risk regardless of team size; Elite (≥ 4) represents a team where knowledge loss from any individual departure is manageable.
 
 ---
@@ -74,6 +74,7 @@ The dashboard charts each metric under one heading. Banded metrics carry band li
 | Apr 2026 | This document created | Recurring stakeholder questions about weight rationale |
 | Apr 2026 | Composite EPI score retired; per-metric output only | Stakeholders wanted metric-level transparency instead of a single collapsed number |
 | Oct 2026 | MRs per engineer and features shipped unbanded; moved to `context_metrics` | Volume is not productivity — banding a count makes it a target |
+| Dec 2026 | DORA wording corrected: "aligned with DORA 2024 benchmarks" became "EPI's own bands, informed by DORA's published ranges" | DORA now has five metrics and no longer publishes performance clusters, so EPI's bands cannot claim to be DORA's |
 | Dec 2026 | Composite-score leftovers removed: weight columns and Collaboration Quality rows (no code) from `metrics_reference.csv`, the confidence-weighting paragraph (it was never output), and the component-weight groupings | The docs described mechanics the code no longer has |
 | Dec 2026 | `rework_rate` renamed `bugfix_share` and unbanded; moved to `context_metrics` | It is not DORA's rework rate, and a share of bugfix commits is not a quality score |
 | Dec 2026 | Commit intentionality unbanded; moved to `context_metrics` | AI tools write tidy commit messages for free, so a band rewards message style |
