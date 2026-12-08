@@ -64,34 +64,35 @@ The most common contribution. Follow these steps:
 
 ### 1. Collection
 
-In `collect-git-metrics.py` (or `collect-repo-health.py` for health metrics):
+In `epi/collectors/git_metrics.py` (or `epi/collectors/repo_health.py` for health metrics, `epi/collectors/dora.py` for deployment and incident metrics):
 - Add the metric collection logic
 - Include it in the output JSON structure
 - If it needs manual input, add it to `manual-input-template.yaml`
 
 ### 2. Scoring Bands
 
-In `score-epi.py`:
-- Add the metric to `METRIC_BANDS` with direction (`higher` or `lower` is better) and band thresholds
-- Add it to the appropriate component in `COMPONENTS` with a weight
+In `epi/scoring.py`:
+- Add the metric to `METRIC_BANDS` (outcome metrics, with direction `higher` or `lower` is better and band thresholds) or to `CONTEXT_METRICS` (unbanded: shown with its trend, never scored). If a count or a style signal could become a target, it belongs in `CONTEXT_METRICS`.
+- Read its value in `extract_metric_values`
 - The scoring engine handles interpolation automatically
+- Add a row to `metrics_reference.csv`; `tests/test_docs_consistency.py` checks it against the code
 
 ### 3. Display
 
-In `generate-html-report.py`:
-- The metric will appear automatically in the component breakdown
-- For custom display (suffix, formatting), update the format helpers
+In `epi/reports/productivity.py`:
+- Add the metric to a category in `_ENGINEERING_METRIC_CATEGORIES`, with a label in `_METRIC_DISPLAY_LABELS` and a description in `_METRIC_DESCRIPTIONS`
+- For custom display (suffix, formatting), update `_metric_value_str` in `epi/scoring.py`
 
 ### 4. Tests
 
 - Add band scoring tests in `tests/test_scoring.py`
 - Add collection tests if applicable in `tests/test_collect_health.py`
-- Integration tests in `tests/test_integration.py` use fixture data in `tests/fixtures/`
+- Scoring and report tests use the synthetic data in `tests/fixtures/`
 
 ### 5. Verify
 
 ```bash
-make check          # All 132+ tests should pass
+make check          # Lint, type check and all tests should pass
 ```
 
 ## Pre-commit Hooks (Optional)

@@ -404,7 +404,7 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_full_data_all_metrics(self):
         """Full git + manual data: all 12 metrics non-None."""
-        metrics, _ = extract_metric_values(self._make_git_data(), self._make_manual_data())
+        metrics = extract_metric_values(self._make_git_data(), self._make_manual_data())
         for key in (
             "deployment_frequency",
             "features_shipped",
@@ -423,7 +423,7 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_git_only_manual_metrics_none(self):
         """Git-only (no manual): deploy, lead_time, restore time are None."""
-        metrics, _ = extract_metric_values(self._make_git_data(), {})
+        metrics = extract_metric_values(self._make_git_data(), {})
         self.assertIsNone(metrics["deployment_frequency"])
         self.assertIsNone(metrics["lead_time_days"])
         self.assertIsNone(metrics["restore_time_median_hours"])
@@ -432,7 +432,7 @@ class TestExtractMetricValues(unittest.TestCase):
         self.assertIsNotNone(metrics["bugfix_share"])
 
     def test_restore_time_prefers_new_key_over_legacy(self):
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(restore_time_median_hours=1.2, mttr_hours=4.8),
         )
@@ -440,13 +440,13 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_legacy_mttr_hours_is_fallback_for_restore_median(self):
         manual = {"mttr_hours": 4.8}
-        metrics, _ = extract_metric_values(self._make_git_data(), manual)
+        metrics = extract_metric_values(self._make_git_data(), manual)
         self.assertEqual(metrics["restore_time_median_hours"], 4.8)
         self.assertIsNone(metrics["restore_time_max_hours"])
 
     def test_change_failure_rate_derived(self):
         """change_failure_rate = rollbacks / deploy_freq * 100."""
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(deployment_frequency=10, rollbacks=2),
         )
@@ -454,7 +454,7 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_post_release_defect_rate_derived(self):
         """post_release_defect_rate = defects / features * 100."""
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(features_shipped=50, post_release_defects=5),
         )
@@ -462,23 +462,21 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_cycle_delivery_accuracy_derived(self):
         """cycle_delivery_accuracy = delivered / committed * 100."""
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(cycle_items_committed=20, cycle_items_delivered=17),
         )
         self.assertAlmostEqual(metrics["cycle_delivery_accuracy"], 85.0, places=1)
 
-    def test_confidence_small_sample(self):
-        """3 committed items → confidence = 0.2."""
-        _, confidence = extract_metric_values(
-            self._make_git_data(),
-            self._make_manual_data(cycle_items_committed=3, cycle_items_delivered=2),
-        )
-        self.assertAlmostEqual(confidence["cycle_delivery_accuracy"], 0.2, places=2)
+    def test_returns_metrics_dict_only(self):
+        """extract_metric_values returns the metrics dict itself, not a (metrics, confidence) tuple."""
+        metrics = extract_metric_values(self._make_git_data(), self._make_manual_data())
+        self.assertIsInstance(metrics, dict)
+        self.assertIn("deployment_frequency", metrics)
 
     def test_zero_deploy_freq_no_division_error(self):
         """Zero deploy_freq → change_failure_rate is None."""
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(deployment_frequency=0, rollbacks=1),
         )
@@ -486,7 +484,7 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_null_rollbacks_with_known_deploy_freq_is_zero_cfr(self):
         """rollbacks=null + deploy_freq>0 → change_failure_rate=0.0 (no rollbacks means 0%)."""
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(deployment_frequency=4, rollbacks=None),
         )
@@ -494,7 +492,7 @@ class TestExtractMetricValues(unittest.TestCase):
 
     def test_null_deploy_freq_still_yields_null_cfr(self):
         """rollbacks=null + deploy_freq=null → change_failure_rate=None (can't compute)."""
-        metrics, _ = extract_metric_values(
+        metrics = extract_metric_values(
             self._make_git_data(),
             self._make_manual_data(deployment_frequency=None, rollbacks=None),
         )
@@ -504,7 +502,7 @@ class TestExtractMetricValues(unittest.TestCase):
         """No manual features_shipped + git tickets → uses ticket count."""
         manual = self._make_manual_data()
         del manual["features_shipped"]
-        metrics, _ = extract_metric_values(self._make_git_data(), manual)
+        metrics = extract_metric_values(self._make_git_data(), manual)
         self.assertEqual(metrics["features_shipped"], 15)  # from git tickets
 
 
@@ -532,7 +530,7 @@ class TestLegacyRework(unittest.TestCase):
             "commits": {"total": 50, "active_contributors": 3, "active_contributors_human": 3},
             "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
         }
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
         self.assertEqual(metrics["bugfix_share"], 20.0)
         self.assertNotIn("rework_rate", metrics)
 
@@ -542,7 +540,7 @@ class TestLegacyRework(unittest.TestCase):
             "rework_rate": {"percentage": 20.0, "feature_plus_bugfix": 40},
             "bugfix_share": {"percentage": 10.0, "feature_plus_bugfix": 40},
         }
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
         self.assertEqual(metrics["bugfix_share"], 10.0)
 
     def test_alpha_fixture_with_rework_rate_still_scores(self):
@@ -656,7 +654,7 @@ class TestBotFiltering(unittest.TestCase):
         product_dir = FIXTURES / "products" / "gamma"
         git_data = load_git_metrics(product_dir, "2025-12")
 
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
 
         # Should use human count (4) not all (8)
         # 40 MRs / 4 humans = 10.0
@@ -775,7 +773,7 @@ class TestMrsBackwardsCompat(unittest.TestCase):
             "bus_factor": {"value": 3, "total_trailing_commits": 300},
             "knowledge_distribution": {"percentage": 65.0, "total_modules": 10},
         }
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
         self.assertAlmostEqual(metrics["mrs_per_engineer"], 6.0, places=1)
 
 
@@ -833,7 +831,7 @@ class TestCommitIntentionality(unittest.TestCase):
         """(feature + bugfix + test) / total * 100."""
         # feature=20, bugfix=5, test=5 -> intentional=30 out of 50 total = 60%
         git_data = self._git_data_with_classification()
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
         self.assertAlmostEqual(metrics["commit_intentionality"], 60.0, places=1)
 
     def test_commit_intentionality_no_classification(self):
@@ -846,7 +844,7 @@ class TestCommitIntentionality(unittest.TestCase):
             "bus_factor": {"value": 2, "total_trailing_commits": 200},
             "knowledge_distribution": {"percentage": 60.0, "total_modules": 5},
         }
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
         self.assertIsNone(metrics["commit_intentionality"])
 
     def test_commit_intentionality_all_other(self):
@@ -854,7 +852,7 @@ class TestCommitIntentionality(unittest.TestCase):
         git_data = self._git_data_with_classification(
             feature=0, bugfix=0, test=0, other=50, tooling=0, maintenance=0, docs=0
         )
-        metrics, _ = extract_metric_values(git_data, {})
+        metrics = extract_metric_values(git_data, {})
         self.assertAlmostEqual(metrics["commit_intentionality"], 0.0, places=1)
 
     def test_commit_intentionality_is_context(self):

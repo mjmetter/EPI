@@ -161,7 +161,7 @@ engineering-productivity-index/
 ├── repos.yaml                         # All products + repos config (single source of truth)
 ├── manual-input-template.yaml         # Template for non-automatable EPI metrics
 ├── manual-health-template.yaml        # Template for AI readiness/adoption overrides
-├── SCORING_DESIGN.md                  # Weight and threshold rationale
+├── SCORING_DESIGN.md                  # Threshold rationale and scoring mechanics
 ├── epi/                               # Python package (pip install -e .)
 │   ├── bot.py                         # is_bot(), BOT_EXACT, BOT_PATTERNS
 │   ├── config.py                      # load_repos_config(), load_yaml_file()

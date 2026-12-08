@@ -392,16 +392,12 @@ def load_manual_input(product_dir: Path, month: str) -> dict:
     return current
 
 
-def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
-    """Extract all 12 metric values from git + manual data sources.
+def extract_metric_values(git_data: dict, manual_data: dict) -> dict[str, Any]:
+    """Extract every metric value (banded and context) from git + manual data sources.
 
-    Returns (metrics, confidence) where:
-    - metrics: dict mapping metric name to value (None if unavailable)
-    - confidence: dict mapping metric name to confidence factor (0.0-1.0)
-      Used to down-weight metrics with small sample sizes.
+    Returns a dict mapping metric name to its value (None if unavailable).
     """
-    metrics = {}
-    confidence = {}  # default 1.0 for all metrics unless overridden
+    metrics: dict[str, Any] = {}
 
     # From manual input — use None when manual data is absent
     deploy_freq = manual_data.get("deployment_frequency")
@@ -433,9 +429,6 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
     delivered = manual_data.get("cycle_items_delivered")
     if committed is not None and committed > 0 and delivered is not None:
         metrics["cycle_delivery_accuracy"] = round(delivered / committed * 100, 1)
-        # Confidence-weighted: small sample sizes get less weight
-        # 15 items = full confidence; fewer items = proportionally less
-        confidence["cycle_delivery_accuracy"] = min(1.0, committed / 15.0)
     else:
         metrics["cycle_delivery_accuracy"] = None
 
@@ -478,7 +471,7 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
         metrics["knowledge_distribution"] = None
         metrics["commit_intentionality"] = None
 
-    return metrics, confidence
+    return metrics
 
 
 def score_repos(product: str, month: str, base_dir: Path) -> list:
@@ -635,7 +628,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
         }
 
     # Extract metric values for current month
-    metric_values, _metric_confidence = extract_metric_values(git_data, manual_data)
+    metric_values = extract_metric_values(git_data, manual_data)
 
     # Load previous month data for comparison
     prev_month = _previous_month(month)
@@ -647,7 +640,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
     if prev_data_file.exists() or prev_manual_file.exists() or prev_repo_files:
         prev_git = load_git_metrics(product_dir, prev_month)
         prev_manual = load_manual_input(product_dir, prev_month)
-        prev_metric_values, _ = extract_metric_values(prev_git, prev_manual)
+        prev_metric_values = extract_metric_values(prev_git, prev_manual)
 
     # Build flat per-metric result dict — only metrics tracked in METRIC_BANDS
     metrics_out: dict[str, dict[str, Any]] = {}
