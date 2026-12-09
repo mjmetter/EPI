@@ -185,10 +185,10 @@ def write_yaml(path: Path, product: str, month: str, health: dict, today: str, p
 
     path.write_text(
         f"# EPI Manual Input — {product} {month}\n"
-        f"# Health fields auto-populated by import-uptime.py\n\n"
+        f"# Health fields auto-populated by import-uptime\n\n"
         f'product: "{product}"\n'
         f'month: "{month}"\n'
-        f'submitted_by: "michael.metternich"\n'
+        f'submitted_by: "import-uptime"\n'
         f'submitted_date: "{today}"\n\n'
         f"# --- Delivery Velocity ---\n"
         f"deployment_frequency: {_v('deployment_frequency')}\n"
