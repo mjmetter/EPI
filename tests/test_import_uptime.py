@@ -271,6 +271,11 @@ class TestWriteYaml(unittest.TestCase):
         self.assertEqual(data["measured"], ["deployment_frequency"])
         self.assertEqual(data["dora_collection"], {"collected_at": "2026-04-01"})
 
+    def test_submitted_by_names_the_tool(self):
+        """The importer records itself as the submitter, not a person."""
+        _, data = self._write({})
+        self.assertEqual(data["submitted_by"], "import-uptime")
+
     def test_notes_not_duplicated_on_reimport(self):
         _, data = self._write({})
         _, data2 = self._write({"notes": data["notes"]})
