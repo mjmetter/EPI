@@ -14,6 +14,8 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from epi.metrics import restore_time_stats
+
 SEVERITY_MAP = {
     "P0": "sev1",
     "P1": "sev2",
@@ -116,13 +118,16 @@ def group_by_month(incidents: list, year_filter: str | None, month_filter: str |
 
 
 def compute_month_stats(incidents: list) -> dict:
-    """Compute severity counts and average MTTR for a month's incidents.
+    """Compute severity counts and time to restore for a month's incidents.
 
-    MTTR is calculated from P0+P1 incidents only (service-impacting).
-    P2 durations are excluded — they reflect prioritization, not response speed.
+    The median and the longest restore are calculated from P0+P1 incidents only
+    (service-impacting). P2 durations are excluded — they reflect prioritization,
+    not response speed. Both are 0.0 when the month has no P0/P1 incident and
+    None when it has some but none with a parseable duration (e.g. still ongoing).
     """
     sev_counts = {"sev1": 0, "sev2": 0, "sev3": 0}
-    mttr_durations = []  # P0+P1 only
+    restore_durations = []  # P0+P1 only
+    has_service_impacting = False
     notes_parts = []
 
     for inc in incidents:
@@ -132,9 +137,11 @@ def compute_month_stats(incidents: list) -> dict:
             sev_counts[sev_key] += 1
 
         duration = parse_duration_to_hours(inc.get("impact", ""))
-        # Only P0/P1 contribute to MTTR (DORA: time to restore service)
-        if duration is not None and classification in ("P0", "P1"):
-            mttr_durations.append(duration)
+        # Only P0/P1 count towards time to restore (DORA: time to restore service)
+        if classification in ("P0", "P1"):
+            has_service_impacting = True
+            if duration is not None:
+                restore_durations.append(duration)
 
         title = inc.get("Issue title", "").strip()
         comment = inc.get("comments", "").strip()
@@ -142,18 +149,24 @@ def compute_month_stats(incidents: list) -> dict:
             entry = f"- [{classification}] {title}: {comment}" if comment else f"- [{classification}] {title}"
             notes_parts.append(entry)
 
-    mttr = round(sum(mttr_durations) / len(mttr_durations), 1) if mttr_durations else 0.0
+    median_h, max_h = restore_time_stats(restore_durations, has_service_impacting)
     notes = "\n".join(notes_parts)
 
     return {
         "sev1": sev_counts["sev1"],
         "sev2": sev_counts["sev2"],
         "sev3": sev_counts["sev3"],
-        "mttr_hours": mttr,
+        "restore_time_median_hours": median_h,
+        "restore_time_max_hours": max_h,
         "notes": notes,
         "total": sum(sev_counts.values()),
-        "durations_count": len(mttr_durations),
+        "durations_count": len(restore_durations),
     }
+
+
+def _fmt(value: float | None) -> str:
+    """Render a number for the YAML template; None becomes null."""
+    return "null" if value is None else str(value)
 
 
 def generate_yaml(product: str, month: str, stats: dict) -> str:
@@ -189,7 +202,8 @@ incidents:
   sev2: {stats["sev2"]}                     # P1 — Major
   sev3: {stats["sev3"]}                     # P2 — Minor
 
-mttr_hours: {stats["mttr_hours"]}  # MTTR — P0+P1 only ({stats["durations_count"]} incidents)
+restore_time_median_hours: {_fmt(stats["restore_time_median_hours"])}  # median, P0+P1 only ({stats["durations_count"]} incidents)
+restore_time_max_hours: {_fmt(stats["restore_time_max_hours"])}  # longest restore (context, not banded)
 
 # --- Notes ---
 notes: |
@@ -238,7 +252,8 @@ def main():
         print(
             f"  {month_key}: {total} incidents "
             f"(P0={stats['sev1']}, P1={stats['sev2']}, P2={stats['sev3']}), "
-            f"MTTR={stats['mttr_hours']}h "
+            f"restore median={stats['restore_time_median_hours']}h "
+            f"longest={stats['restore_time_max_hours']}h "
             f"→ {out_path}",
             file=sys.stderr,
         )

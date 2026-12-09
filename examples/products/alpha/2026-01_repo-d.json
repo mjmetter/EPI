@@ -60,7 +60,7 @@
     "docs": 4,
     "other": 4
   },
-  "rework_rate": {
+  "bugfix_share": {
     "percentage": 20.5,
     "bugfix_count": 8,
     "feature_plus_bugfix": 39

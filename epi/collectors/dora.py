@@ -17,7 +17,10 @@ Measured fields:
                          (score-epi derives change_failure_rate = rollbacks / deployments)
   lead_time_median_days  median time from commit (author date) to the deployment that shipped it
   incidents.sev1..sev3   incidents opened in the month, by severity
-  mttr_hours             mean time to restore over resolved sev1 + sev2 incidents
+  restore_time_median_hours  median time to restore over resolved sev1 + sev2 incidents
+  restore_time_max_hours     longest restore of the month (context, not banded)
+
+Counts all sev1/sev2 incidents, broader than DORA's failed deployment recovery time.
 
 Event sources, configured per product in repos.yaml under `dora:`:
   gitlab   Deployments API (an environment, default "production") and incidents
@@ -51,6 +54,7 @@ from epi.api.gitlab import (
 )
 from epi.collectors.git_metrics import month_range, run_git
 from epi.config import load_repos_config
+from epi.metrics import restore_time_stats
 
 UTC = timezone.utc  # noqa: UP017 — datetime.UTC needs Python 3.11; we support 3.9+
 EVENTS_FILE = "dora-events.jsonl"
@@ -65,7 +69,8 @@ _SEVERITY_LABEL = re.compile(r"^(?:severity::\s*|sev\s*|s)([1-4])$|^p([0-3])$", 
 
 # Manual-YAML fields this collector can fill in
 DEPLOYMENT_FIELDS = ("deployment_frequency", "rollbacks", "lead_time_median_days")
-INCIDENT_FIELDS = ("incidents", "mttr_hours")
+RESTORE_FIELDS = ("restore_time_median_hours", "restore_time_max_hours")
+INCIDENT_FIELDS = ("incidents", *RESTORE_FIELDS)
 
 
 @dataclass(frozen=True)
@@ -169,10 +174,11 @@ def compute_deployment_metrics(
 
 
 def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
-    """Count incidents opened in the month by severity and compute MTTR.
+    """Count incidents opened in the month by severity and compute time to restore.
 
-    MTTR covers sev1 + sev2 only (service-impacting), like import-incidents-csv.
-    It is 0.0 when there were no such incidents (scored as Elite) and None when
+    Time to restore covers sev1 + sev2 only (service-impacting), like import-incidents-csv.
+    The median is the banded metric; the longest restore is reported beside it as context.
+    Both are 0.0 when there were no such incidents (scored as Elite) and None when
     there were some but none is resolved yet.
     """
     start, end = month_bounds(month)
@@ -190,14 +196,14 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
             else:
                 restore_h.append(max(0.0, (inc.resolved_at - inc.opened_at).total_seconds() / 3600))
 
-    if restore_h:
-        mttr: float | None = round(statistics.mean(restore_h), 1)
-    elif unresolved:
-        mttr = None
-    else:
-        mttr = 0.0
+    median_h, max_h = restore_time_stats(restore_h, any_service_impacting=bool(unresolved))
 
-    return {"incidents": counts, "mttr_hours": mttr, "unresolved_incidents": unresolved}
+    return {
+        "incidents": counts,
+        "restore_time_median_hours": median_h,
+        "restore_time_max_hours": max_h,
+        "unresolved_incidents": unresolved,
+    }
 
 
 # ─── EVENT LOG SOURCE ────────────────────────────────────────────────────────
@@ -446,7 +452,8 @@ _TEMPLATE_KEYS = (
     "cycle_items_committed",
     "cycle_items_delivered",
     "incidents",
-    "mttr_hours",
+    "restore_time_median_hours",
+    "restore_time_max_hours",
     "notes",
 )
 
@@ -469,6 +476,13 @@ def merge_measured(existing: dict, product: str, month: str, measured: dict, det
         if key not in previously_measured and old not in (None, {}, value):
             print(f"  Note: replacing hand-entered {key}={old!r} with measured {value!r}", file=sys.stderr)
         data[key] = value
+
+    # A measured restore time supersedes the legacy mttr_hours (a mean) from older files.
+    if "restore_time_median_hours" in measured and "mttr_hours" in data:
+        old = data.pop("mttr_hours")
+        if "mttr_hours" not in previously_measured and old is not None:
+            print(f"  Note: replacing hand-entered mttr_hours={old!r} (a mean) with measured median", file=sys.stderr)
+        previously_measured.discard("mttr_hours")
 
     data["measured"] = sorted(previously_measured | set(measured))
     data["dora_collection"] = {**(existing.get("dora_collection") or {}), **details, "collected_at": today}
@@ -568,13 +582,16 @@ def collect_product(product: str, product_config: dict, month: str, product_dir:
         else:
             stats = compute_incident_metrics(incidents, month)
             measured["incidents"] = stats["incidents"]
-            if stats["mttr_hours"] is not None:
-                measured["mttr_hours"] = stats["mttr_hours"]
+            for key in RESTORE_FIELDS:
+                if stats[key] is not None:
+                    measured[key] = stats[key]
             details["incidents"] = {"source": source, "unresolved_sev1_sev2": stats["unresolved_incidents"]}
             sev = stats["incidents"]
             print(
                 f"  Incidents ({source}): sev1={sev['sev1']} sev2={sev['sev2']} sev3={sev['sev3']}, "
-                f"MTTR {stats['mttr_hours']}h ({stats['unresolved_incidents']} sev1/sev2 still open)",
+                f"time to restore median {stats['restore_time_median_hours']}h, "
+                f"longest {stats['restore_time_max_hours']}h "
+                f"({stats['unresolved_incidents']} sev1/sev2 still open)",
                 file=sys.stderr,
             )
 

@@ -6,7 +6,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from epi.importers.uptime import compute_health, parse_downtime_min, parse_uptime_tsv, should_exclude, write_yaml
+import yaml
+
+from epi.importers.uptime import (
+    _load_existing,
+    compute_health,
+    parse_downtime_min,
+    parse_uptime_tsv,
+    should_exclude,
+    write_yaml,
+)
 
 # ─── parse_downtime_min ───────────────────────────────────────────────────────
 
@@ -122,7 +131,7 @@ class TestParseUptimeTsv(unittest.TestCase):
 
 class TestComputeHealth(unittest.TestCase):
     def test_basic_calculation(self):
-        """Simple two-row case: verify totals and MTTR."""
+        """Simple two-row case: verify totals."""
         rows = [
             {"name": "Svc A", "uptime": "99.95%", "downtime_raw": "0h 10m 00s", "outages": 2},
             {"name": "Svc B", "uptime": "99.98%", "downtime_raw": "0h 05m 00s", "outages": 1},
@@ -130,8 +139,6 @@ class TestComputeHealth(unittest.TestCase):
         h = compute_health(rows, [])
         self.assertEqual(h["total_incidents"], 3)
         self.assertAlmostEqual(h["total_downtime_min"], 15.0, places=1)
-        # MTTR = 15 min / 3 incidents / 60 = 0.083h → rounds to 0.08
-        self.assertAlmostEqual(h["mttr_hours"], round(15 / 3 / 60, 2), places=2)
 
     def test_non_alerting_excluded(self):
         rows = [
@@ -158,10 +165,17 @@ class TestComputeHealth(unittest.TestCase):
         h = compute_health(rows, ["Internal MC - Engineering"])
         self.assertEqual(h["total_incidents"], 1)
 
-    def test_no_data_returns_none_mttr(self):
+    def test_no_data_returns_zero_totals(self):
         h = compute_health([], [])
-        self.assertIsNone(h["mttr_hours"])
         self.assertEqual(h["total_incidents"], 0)
+        self.assertEqual(h["total_downtime_min"], 0)
+
+    def test_no_restore_time_computed(self):
+        """Downtime / outages is not a restore time; the importer must not report one."""
+        rows = [{"name": "Svc A", "uptime": "99.95%", "downtime_raw": "0h 10m 00s", "outages": 2}]
+        h = compute_health(rows, [])
+        self.assertNotIn("mttr_hours", h)
+        self.assertFalse([k for k in h if "restore" in k])
 
     def test_april_2025_sample(self):
         """Spot-check the sample sample data matches expected totals."""
@@ -190,7 +204,6 @@ class TestWriteYaml(unittest.TestCase):
         return {
             "total_incidents": incidents,
             "total_downtime_min": downtime_min,
-            "mttr_hours": round(downtime_min / incidents / 60, 2) if incidents else None,
             "included_count": 2,
             "excluded_count": 0,
             "top_checks": [("Svc A", 10.0, 2), ("Svc B", 5.0, 1)],
@@ -204,7 +217,7 @@ class TestWriteYaml(unittest.TestCase):
         write_yaml(path, "app_a", "2025-10", self._health(), "2026-04-14", {})
         text = path.read_text()
         self.assertIn("# --- Notes ---", text)
-        self.assertIn("MTTR derived from uptime monitoring data", text)
+        self.assertIn("Downtime from uptime monitoring data", text)
         self.assertIn("Top checks by downtime", text)
 
     def test_notes_written_when_no_incidents(self):
@@ -215,17 +228,53 @@ class TestWriteYaml(unittest.TestCase):
         write_yaml(path, "app_a", "2025-10", self._health(incidents=0, downtime_min=0.0), "2026-04-14", {})
         text = path.read_text()
         self.assertIn("# --- Notes ---", text)
-        self.assertIn("mttr_hours: null", text)
 
-    def test_mttr_comment_inline(self):
-        """mttr_hours line includes avg calculation as inline comment."""
+    def _write(self, preserve: dict, **health_kwargs) -> tuple[str, dict]:
         with tempfile.NamedTemporaryFile(suffix=".yaml", delete=False) as f:
             path = Path(f.name)
         self.addCleanup(path.unlink, missing_ok=True)
-        write_yaml(path, "app_a", "2025-10", self._health(), "2026-04-14", {})
+        write_yaml(path, "app_a", "2025-10", self._health(**health_kwargs), "2026-04-14", preserve)
         text = path.read_text()
-        self.assertIn("mttr_hours:", text)
-        self.assertIn("min avg", text)
+        return text, yaml.safe_load(text)
+
+    def test_does_not_write_mttr_hours(self):
+        """Uptime data cannot give a restore time; the legacy key is never written."""
+        text, data = self._write({"mttr_hours": 0.08})
+        self.assertNotIn("mttr_hours", text)
+        self.assertNotIn("mttr_hours", data)
+        self.assertIsNone(data["restore_time_median_hours"])
+        self.assertIsNone(data["restore_time_max_hours"])
+
+    def test_preserves_existing_restore_time(self):
+        """Values written by collect-dora-metrics / import-incidents-csv survive a re-import."""
+        _, data = self._write({"restore_time_median_hours": 1.5, "restore_time_max_hours": 6.0})
+        self.assertEqual(data["restore_time_median_hours"], 1.5)
+        self.assertEqual(data["restore_time_max_hours"], 6.0)
+
+    def test_legacy_mttr_hours_carried_over_as_restore_median(self):
+        """A month that only has the legacy key keeps its restore time after a re-import."""
+        path = Path(tempfile.mkdtemp()) / "manual-2025-10.yaml"
+        path.write_text("mttr_hours: 4.8\nmeasured: [mttr_hours]\n")
+        self.addCleanup(path.unlink, missing_ok=True)
+        _, data = self._write(_load_existing(path))
+        self.assertEqual(data["restore_time_median_hours"], 4.8)
+        self.assertEqual(data["measured"], ["restore_time_median_hours"])
+
+    def test_preserves_dora_provenance(self):
+        """measured / dora_collection survive, so measured fields don't turn into manual ones."""
+        preserve = {
+            "deployment_frequency": 6,
+            "measured": ["deployment_frequency"],
+            "dora_collection": {"collected_at": "2026-04-01"},
+        }
+        _, data = self._write(preserve)
+        self.assertEqual(data["measured"], ["deployment_frequency"])
+        self.assertEqual(data["dora_collection"], {"collected_at": "2026-04-01"})
+
+    def test_notes_not_duplicated_on_reimport(self):
+        _, data = self._write({})
+        _, data2 = self._write({"notes": data["notes"]})
+        self.assertEqual(data2["notes"].count("Downtime from uptime monitoring data"), 1)
 
     def test_existing_non_health_fields_preserved(self):
         """Non-health fields from an existing YAML are written back unchanged."""

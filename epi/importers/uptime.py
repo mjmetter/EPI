@@ -1,8 +1,10 @@
 """Import uptime monitoring exports into EPI manual-input YAML health fields.
 
 Reads tab-separated uptime data (Check Name / Uptime / Downtime / Outages / Response Time)
-from a file or stdin and computes MTTR + incident counts, then writes them to
-products/<product>/manual-<month>.yaml.
+from a file or stdin and computes downtime and incident counts, then writes them to
+products/<product>/manual-<month>.yaml. It does not derive a restore time: downtime divided
+by outages is not a median, so restore_time_* comes from collect-dora-metrics or
+import-incidents-csv and is preserved here.
 
 Usage:
   # From a saved file:
@@ -25,6 +27,8 @@ from datetime import date
 from pathlib import Path
 
 import yaml
+
+from epi.metrics import migrate_legacy_manual_keys
 
 # ─── PARSING ──────────────────────────────────────────────────────────────────
 
@@ -72,7 +76,7 @@ def parse_uptime_tsv(text: str) -> list[dict]:
 
 
 def should_exclude(name: str, uptime: str, extra_patterns: list[str]) -> bool:
-    """Return True if this check should be excluded from MTTR calculation.
+    """Return True if this check should be excluded from the downtime and incident totals.
 
     Auto-excludes:
       - Checks marked '(non-alerting)' — explicitly informational only
@@ -91,12 +95,11 @@ def should_exclude(name: str, uptime: str, extra_patterns: list[str]) -> bool:
 
 
 def compute_health(rows: list[dict], extra_excludes: list[str]) -> dict:
-    """Compute MTTR and incident totals from parsed uptime rows.
+    """Compute downtime and incident totals from parsed uptime rows.
 
     Returns:
       total_downtime_min: float — sum of included downtime in minutes
       total_incidents:    int   — sum of included outage counts
-      mttr_hours:         float | None — total_downtime_min / total_incidents / 60
       included_count:     int   — number of checks used
       excluded_count:     int   — number of checks skipped
       top_checks:         list  — top 5 checks by downtime (for notes)
@@ -113,14 +116,12 @@ def compute_health(rows: list[dict], extra_excludes: list[str]) -> dict:
 
     total_min = sum(dt for _, dt, _ in included)
     total_inc = sum(inc for _, _, inc in included)
-    mttr_h = round(total_min / total_inc / 60, 2) if total_inc > 0 else None
 
     top = sorted(included, key=lambda x: x[1], reverse=True)[:5]
 
     return {
         "total_downtime_min": total_min,
         "total_incidents": total_inc,
-        "mttr_hours": mttr_h,
         "included_count": len(included),
         "excluded_count": excluded_count,
         "top_checks": top,
@@ -130,6 +131,9 @@ def compute_health(rows: list[dict], extra_excludes: list[str]) -> dict:
 # ─── YAML I/O ─────────────────────────────────────────────────────────────────
 
 _NULL = "null"
+
+# Notes written by this importer (current and former wording); never duplicated on re-import
+_NOTES_PREFIXES = ("Downtime from uptime monitoring data", "MTTR derived")
 
 
 def _fmt(v: object) -> str:
@@ -141,7 +145,7 @@ def _load_existing(path: Path) -> dict:
     if not path.exists():
         return {}
     with path.open() as f:
-        return yaml.safe_load(f) or {}
+        return migrate_legacy_manual_keys(yaml.safe_load(f) or {})
 
 
 def write_yaml(path: Path, product: str, month: str, health: dict, today: str, preserve: dict) -> None:
@@ -154,13 +158,12 @@ def write_yaml(path: Path, product: str, month: str, health: dict, today: str, p
 
     # Incident breakdown: all counted checks go to sev3 (monitoring alerts)
     sev3 = health["total_incidents"]
-    mttr = health["mttr_hours"]
 
     # Build notes
     top = health["top_checks"]
     top_lines = "\n    ".join(f"{name}: {dt:.0f}m / {inc} incident{'s' if inc != 1 else ''}" for name, dt, inc in top)
     notes = (
-        f"MTTR derived from uptime monitoring data ({health['included_count']} checks, "
+        f"Downtime from uptime monitoring data ({health['included_count']} checks, "
         f"{health['excluded_count']} excluded).\n"
         f"    Top checks by downtime:\n"
         f"    {top_lines}\n"
@@ -169,18 +172,16 @@ def write_yaml(path: Path, product: str, month: str, health: dict, today: str, p
     )
 
     existing_notes = p.get("notes", "")
-    if existing_notes and not str(existing_notes).startswith("MTTR derived"):
+    if existing_notes and not str(existing_notes).startswith(_NOTES_PREFIXES):
         # Preserve hand-written notes that aren't from a previous import
         notes = str(existing_notes).strip() + "\n    " + notes
 
-    if health["total_incidents"] > 0:
-        mttr_line = (
-            f"mttr_hours: {_fmt(mttr)}    "
-            f"# {health['total_downtime_min']:.0f} min / {health['total_incidents']} incidents"
-            f" = {health['total_downtime_min'] / health['total_incidents']:.1f} min avg\n\n"
-        )
-    else:
-        mttr_line = "mttr_hours: null\n\n"
+    # Restore time is not derivable from uptime data; keep whatever collect-dora-metrics
+    # or import-incidents-csv wrote (a legacy mttr_hours arrives migrated by _load_existing).
+    restore_lines = (
+        f"restore_time_median_hours: {_v('restore_time_median_hours')}\n"
+        f"restore_time_max_hours: {_v('restore_time_max_hours')}\n\n"
+    )
 
     path.write_text(
         f"# EPI Manual Input — {product} {month}\n"
@@ -204,10 +205,18 @@ def write_yaml(path: Path, product: str, month: str, health: dict, today: str, p
         f"incidents:\n"
         f"  sev1: {_v('incidents.sev1') if 'incidents' not in p else _fmt(p.get('incidents', {}).get('sev1'))}\n"
         f"  sev2: {_v('incidents.sev2') if 'incidents' not in p else _fmt(p.get('incidents', {}).get('sev2'))}\n"
-        f"  sev3: {_fmt(sev3)}          # {sev3} monitoring alerts\n\n" + mttr_line + f"# --- Notes ---\n"
+        f"  sev3: {_fmt(sev3)}          # {sev3} monitoring alerts\n\n" + restore_lines + f"# --- Notes ---\n"
         f"notes: |\n"
-        f"    {notes}\n"
+        f"    {notes}\n" + _provenance_block(p)
     )
+
+
+def _provenance_block(preserve: dict) -> str:
+    """Carry over collect-dora-metrics provenance so measured fields don't turn into manual ones."""
+    kept = {k: preserve[k] for k in ("measured", "dora_collection") if preserve.get(k)}
+    if not kept:
+        return ""
+    return "\n" + yaml.safe_dump(kept, sort_keys=False, allow_unicode=True, default_flow_style=False)
 
 
 # ─── MAIN ─────────────────────────────────────────────────────────────────────
@@ -253,9 +262,7 @@ def main() -> None:
         file=sys.stderr,
     )
     print(
-        f"  Total downtime: {health['total_downtime_min']:.1f} min | "
-        f"Incidents: {health['total_incidents']} | "
-        f"MTTR: {health['mttr_hours']}h",
+        f"  Total downtime: {health['total_downtime_min']:.1f} min | Incidents: {health['total_incidents']}",
         file=sys.stderr,
     )
 

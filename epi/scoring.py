@@ -11,6 +11,7 @@ import yaml
 
 from epi.bot import is_bot
 from epi.config import load_repos_config
+from epi.metrics import compute_bugfix_share, compute_commit_intentionality, migrate_legacy_manual_keys
 
 # ─── EPI BAND DEFINITIONS ─────────────────────────────────────────────────────
 #
@@ -48,27 +49,6 @@ METRIC_BANDS = {
             {"name": "Concerning", "min_val": 35, "max_val": 100, "min_score": 0, "max_score": 49},
         ],
     },
-    "rework_rate": {
-        "direction": "lower",
-        "bands": [
-            {"name": "Elite", "min_val": 0, "max_val": 15, "min_score": 90, "max_score": 100},
-            {"name": "Happy", "min_val": 15, "max_val": 25, "min_score": 70, "max_score": 89},
-            {"name": "Acceptable", "min_val": 25, "max_val": 35, "min_score": 50, "max_score": 69},
-            {"name": "Concerning", "min_val": 35, "max_val": 100, "min_score": 0, "max_score": 49},
-        ],
-    },
-    "commit_intentionality": {
-        # % of commits classified as feature, bugfix, or test (not "other" / maintenance).
-        # Measures whether commits represent deliberate, purposeful work.
-        # Pre-AI teams: ~30-40% typical. AI-mature teams: 40-60%+.
-        "direction": "higher",
-        "bands": [
-            {"name": "Concerning", "min_val": 0, "max_val": 25, "min_score": 0, "max_score": 49},
-            {"name": "Acceptable", "min_val": 25, "max_val": 40, "min_score": 50, "max_score": 69},
-            {"name": "Happy", "min_val": 40, "max_val": 55, "min_score": 70, "max_score": 89},
-            {"name": "Elite", "min_val": 55, "max_val": 100, "min_score": 90, "max_score": 100},
-        ],
-    },
     # Engineering Efficiency
     "lead_time_days": {
         "direction": "lower",
@@ -79,17 +59,8 @@ METRIC_BANDS = {
             {"name": "Concerning", "min_val": 21, "max_val": 60, "min_score": 0, "max_score": 49},
         ],
     },
-    "cycle_delivery_accuracy": {
-        "direction": "higher",
-        "bands": [
-            {"name": "Concerning", "min_val": 0, "max_val": 55, "min_score": 0, "max_score": 49},
-            {"name": "Acceptable", "min_val": 55, "max_val": 70, "min_score": 50, "max_score": 69},
-            {"name": "Happy", "min_val": 70, "max_val": 85, "min_score": 70, "max_score": 89},
-            {"name": "Elite", "min_val": 85, "max_val": 100, "min_score": 90, "max_score": 100},
-        ],
-    },
     # Engineering Health
-    "mttr_hours": {
+    "restore_time_median_hours": {
         "direction": "lower",
         "bands": [
             {"name": "Elite", "min_val": 0, "max_val": 1, "min_score": 90, "max_score": 100},
@@ -119,10 +90,20 @@ METRIC_BANDS = {
 }
 
 
-# Volume metrics, reported as context only. Volume is not productivity: these
-# explain movements in the banded metrics above but are never scored or banded.
-# features_shipped is still extracted because post_release_defect_rate divides by it.
-CONTEXT_METRICS: tuple[str, ...] = ("mrs_per_engineer", "features_shipped")
+# Metrics reported as context only: volume (volume is not productivity), the longest
+# restore of the month, planning accuracy (a band rewards committing to less) and commit
+# intentionality (AI tools write tidy commit messages for free) and bug-fix share (a share of
+# commits, not DORA's deployment rework rate). They explain movements
+# in the banded metrics above but are never scored or banded. features_shipped is still
+# extracted because post_release_defect_rate divides by it.
+CONTEXT_METRICS: tuple[str, ...] = (
+    "mrs_per_engineer",
+    "features_shipped",
+    "restore_time_max_hours",
+    "cycle_delivery_accuracy",
+    "commit_intentionality",
+    "bugfix_share",
+)
 
 
 # ─── BOT DETECTION ────────────────────────────────────────────────────────────
@@ -134,7 +115,8 @@ _MANUAL_SOURCE_METRICS: frozenset[str] = frozenset(
         "post_release_defect_rate",
         "lead_time_days",
         "cycle_delivery_accuracy",
-        "mttr_hours",
+        "restore_time_median_hours",
+        "restore_time_max_hours",
     }
 )
 
@@ -145,8 +127,43 @@ _MEASURED_INPUTS: dict[str, frozenset[str]] = {
     "deployment_frequency": frozenset({"deployment_frequency"}),
     "change_failure_rate": frozenset({"deployment_frequency", "rollbacks"}),
     "lead_time_days": frozenset({"lead_time_median_days"}),
-    "mttr_hours": frozenset({"mttr_hours"}),
+    "restore_time_median_hours": frozenset({"restore_time_median_hours"}),
+    "restore_time_max_hours": frozenset({"restore_time_max_hours"}),
 }
+
+
+def _is_manual(metric_name: str, manual_data: dict, measured_fields: set[str]) -> bool:
+    """True when the metric's inputs were typed into the monthly YAML rather than measured."""
+    if metric_name == "features_shipped" and manual_data.get("features_shipped") is not None:
+        return True
+    if metric_name not in _MANUAL_SOURCE_METRICS:
+        return False
+    inputs = _MEASURED_INPUTS.get(metric_name)
+    return not (inputs is not None and inputs <= measured_fields)
+
+
+# Display names used by the markdown reports and the dashboard.
+METRIC_LABELS: dict[str, str] = {
+    "commits_per_engineer": "Commits per Engineer",
+    "deployment_frequency": "Deployment Frequency",
+    "mrs_per_engineer": "MRs per Engineer",
+    "features_shipped": "Features Shipped",
+    "commit_intentionality": "Commit Intentionality",
+    "change_failure_rate": "Change Failure Rate",
+    "post_release_defect_rate": "Post-Release Defect Rate",
+    "bugfix_share": "Bug-fix Share",
+    "lead_time_days": "Lead Time (Days)",
+    "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
+    "restore_time_median_hours": "Time to Restore (Median)",
+    "restore_time_max_hours": "Longest Restore",
+    "bus_factor": "Bus Factor",
+    "knowledge_distribution": "Knowledge Distribution",
+}
+
+
+def display_name(metric_name: str) -> str:
+    """Human-readable metric name; falls back to the key in Title Case."""
+    return METRIC_LABELS.get(metric_name, metric_name.replace("_", " ").title())
 
 
 def score_metric(metric_name: str, value: float) -> dict:
@@ -336,15 +353,8 @@ def load_git_metrics(product_dir: Path, month: str) -> dict:
     aggregated["mrs"]["per_engineer"] = round(mrs / active, 1) if active > 0 else 0.0
     aggregated["mrs"]["per_engineer_human"] = round(mrs / active_human, 1) if active_human > 0 else 0.0
 
-    # Rework rate — always use commit-level classification
-    cc = aggregated["commit_classification"]
-    fb = cc["feature"] + cc["bugfix"]
-    aggregated["rework_rate"] = {
-        "percentage": round(cc["bugfix"] / fb * 100, 1) if fb > 0 else 0.0,
-        "bugfix_count": cc["bugfix"],
-        "feature_plus_bugfix": fb,
-        "source": "commit",
-    }
+    # Bug-fix share — always use commit-level classification
+    aggregated["bugfix_share"] = compute_bugfix_share(aggregated["commit_classification"])
 
     # Knowledge distribution percentage
     kd = aggregated["knowledge_distribution"]
@@ -362,7 +372,8 @@ def _load_manual_yaml(product_dir: Path, month: str) -> dict:
     if not manual_file.exists():
         return {}
     with open(manual_file) as f:
-        return yaml.safe_load(f) or {}
+        data = yaml.safe_load(f) or {}
+    return migrate_legacy_manual_keys(data)
 
 
 def load_manual_input(product_dir: Path, month: str) -> dict:
@@ -394,16 +405,12 @@ def load_manual_input(product_dir: Path, month: str) -> dict:
     return current
 
 
-def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
-    """Extract all 12 metric values from git + manual data sources.
+def extract_metric_values(git_data: dict, manual_data: dict) -> dict[str, Any]:
+    """Extract every metric value (banded and context) from git + manual data sources.
 
-    Returns (metrics, confidence) where:
-    - metrics: dict mapping metric name to value (None if unavailable)
-    - confidence: dict mapping metric name to confidence factor (0.0-1.0)
-      Used to down-weight metrics with small sample sizes.
+    Returns a dict mapping metric name to its value (None if unavailable).
     """
-    metrics = {}
-    confidence = {}  # default 1.0 for all metrics unless overridden
+    metrics: dict[str, Any] = {}
 
     # From manual input — use None when manual data is absent
     deploy_freq = manual_data.get("deployment_frequency")
@@ -435,14 +442,11 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
     delivered = manual_data.get("cycle_items_delivered")
     if committed is not None and committed > 0 and delivered is not None:
         metrics["cycle_delivery_accuracy"] = round(delivered / committed * 100, 1)
-        # Confidence-weighted: small sample sizes get less weight
-        # 15 items = full confidence; fewer items = proportionally less
-        confidence["cycle_delivery_accuracy"] = min(1.0, committed / 15.0)
     else:
         metrics["cycle_delivery_accuracy"] = None
 
-    mttr = manual_data.get("mttr_hours")
-    metrics["mttr_hours"] = mttr
+    metrics["restore_time_median_hours"] = manual_data.get("restore_time_median_hours")
+    metrics["restore_time_max_hours"] = manual_data.get("restore_time_max_hours")
 
     # From git data — use None when underlying data is insufficient
     if git_data:
@@ -455,8 +459,8 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
         # Also store the all-inclusive value for dual display
         metrics["mrs_per_engineer_all"] = round(mrs_total / active_all, 1) if active_all > 0 else None
 
-        rr = git_data.get("rework_rate", {})
-        metrics["rework_rate"] = rr.get("percentage", 0.0) if rr.get("feature_plus_bugfix", 0) > 0 else None
+        cc = git_data.get("commit_classification", {})
+        metrics["bugfix_share"] = compute_bugfix_share(cc)["percentage"]
 
         bf = git_data.get("bus_factor", {})
         metrics["bus_factor"] = bf.get("value", 0) if bf.get("total_trailing_commits", 0) > 0 else None
@@ -464,21 +468,15 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> tuple:
         kd = git_data.get("knowledge_distribution", {})
         metrics["knowledge_distribution"] = kd.get("percentage", 0.0) if kd.get("total_modules", 0) > 0 else None
 
-        cc = git_data.get("commit_classification", {})
-        total_cc = sum(cc.values())
-        if total_cc > 0:
-            intentional = cc.get("feature", 0) + cc.get("bugfix", 0) + cc.get("test", 0)
-            metrics["commit_intentionality"] = round(intentional / total_cc * 100, 1)
-        else:
-            metrics["commit_intentionality"] = None
+        metrics["commit_intentionality"] = compute_commit_intentionality(cc)
     else:
         metrics["mrs_per_engineer"] = None
-        metrics["rework_rate"] = None
+        metrics["bugfix_share"] = None
         metrics["bus_factor"] = None
         metrics["knowledge_distribution"] = None
         metrics["commit_intentionality"] = None
 
-    return metrics, confidence
+    return metrics
 
 
 def score_repos(product: str, month: str, base_dir: Path) -> list:
@@ -518,8 +516,6 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
         mrs_total = mrs_data.get("total", 0)
 
         classification = data.get("commit_classification", {})
-        rework_fb = classification.get("feature", 0) + classification.get("bugfix", 0)
-        rework_pct = round(classification.get("bugfix", 0) / rework_fb * 100, 1) if rework_fb > 0 else 0.0
 
         bus_data = data.get("bus_factor", {})
         bus_value = bus_data.get("value", 0)
@@ -536,23 +532,10 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
 
         # Score band-scoreable metrics
         scored_metrics = {}
-        if rework_fb > 0:
-            scored_metrics["rework_rate"] = score_metric("rework_rate", rework_pct)
         if bus_trailing > 0 and bus_value > 0:
             scored_metrics["bus_factor"] = score_metric("bus_factor", bus_value)
         if kd_modules > 0:
             scored_metrics["knowledge_distribution"] = score_metric("knowledge_distribution", kd_pct)
-        total_cc = sum(classification.values())
-        if total_cc > 0:
-            intentional_pct = round(
-                (classification.get("feature", 0) + classification.get("bugfix", 0) + classification.get("test", 0))
-                / total_cc
-                * 100,
-                1,
-            )
-            scored_metrics["commit_intentionality"] = score_metric("commit_intentionality", intentional_pct)
-        else:
-            intentional_pct = None
 
         # Load health data if available
         health_file = product_dir / f"health-{month}_{repo_name}.json"
@@ -582,11 +565,12 @@ def score_repos(product: str, month: str, base_dir: Path) -> list:
             "bot_accounts": bot_accounts,
             "per_contributor": per_contributor,
             "mrs": mrs_total,
-            "rework_rate": rework_pct if rework_fb > 0 else None,
+            # Reported per repo as context, not scored (see CONTEXT_METRICS)
+            "bugfix_share": compute_bugfix_share(classification)["percentage"],
             "bus_factor": bus_value if bus_trailing > 0 else None,
             "knowledge_distribution": kd_pct if kd_modules > 0 else None,
             "focus_score": focus_pct,
-            "commit_intentionality": intentional_pct,
+            "commit_intentionality": compute_commit_intentionality(classification),
             "commit_classification": classification,
             "lines_changed": lines_changed,
             "tickets": tickets,
@@ -634,7 +618,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
         }
 
     # Extract metric values for current month
-    metric_values, _metric_confidence = extract_metric_values(git_data, manual_data)
+    metric_values = extract_metric_values(git_data, manual_data)
 
     # Load previous month data for comparison
     prev_month = _previous_month(month)
@@ -646,7 +630,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
     if prev_data_file.exists() or prev_manual_file.exists() or prev_repo_files:
         prev_git = load_git_metrics(product_dir, prev_month)
         prev_manual = load_manual_input(product_dir, prev_month)
-        prev_metric_values, _ = extract_metric_values(prev_git, prev_manual)
+        prev_metric_values = extract_metric_values(prev_git, prev_manual)
 
     # Build flat per-metric result dict — only metrics tracked in METRIC_BANDS
     metrics_out: dict[str, dict[str, Any]] = {}
@@ -677,10 +661,6 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
             else:
                 direction = "declined"
 
-        inputs = _MEASURED_INPUTS.get(metric_name)
-        is_measured = inputs is not None and inputs <= measured_fields
-        is_manual = metric_name in _MANUAL_SOURCE_METRICS and not is_measured
-
         metrics_out[metric_name] = {
             "value": value,
             "score": scored.get("score"),
@@ -688,7 +668,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
             "prev_value": prev_value,
             "prev_band": prev_band,
             "direction": direction,
-            "is_manual": is_manual,
+            "is_manual": _is_manual(metric_name, manual_data, measured_fields),
         }
 
     # Volume metrics: value and previous value only — no score, band or direction.
@@ -700,7 +680,7 @@ def score_product(product: str, month: str, base_dir: Path, repos_config: dict |
         context_out[metric_name] = {
             "value": value,
             "prev_value": prev_metric_values.get(metric_name),
-            "is_manual": metric_name == "features_shipped" and manual_data.get("features_shipped") is not None,
+            "is_manual": _is_manual(metric_name, manual_data, measured_fields),
         }
 
     return {
@@ -753,14 +733,26 @@ def _band_threshold_str(metric_name: str, band_name: str, bands_by_name: dict[st
         return f"{lo}–{hi}"
 
 
+_PERCENT_METRICS: frozenset[str] = frozenset(
+    {
+        "change_failure_rate",
+        "post_release_defect_rate",
+        "bugfix_share",
+        "cycle_delivery_accuracy",
+        "commit_intentionality",
+        "knowledge_distribution",
+    }
+)
+
+
 def _metric_value_str(metric_name: str, value: Any) -> str:
     """Format a metric value with units for display."""
     if value is None:
         return "—"
     val_str = f"{value:.1f}" if isinstance(value, float) else str(value)
-    if "rate" in metric_name or "accuracy" in metric_name or metric_name == "knowledge_distribution":
+    if metric_name in _PERCENT_METRICS:
         val_str += "%"
-    elif metric_name == "mttr_hours":
+    elif metric_name.startswith("restore_time_"):
         val_str += "h"
     elif metric_name == "lead_time_days":
         val_str += "d"
@@ -776,7 +768,7 @@ def _render_band_legend_rows(metric_keys: list[str]) -> list[str]:
     rows = []
     for mname in metric_keys:
         mconfig: dict[str, Any] = METRIC_BANDS[mname]
-        display = mname.replace("_", " ").title()
+        display = display_name(mname)
         bands_by_name: dict[str, Any] = {b["name"]: b for b in mconfig["bands"]}
         direction: str = mconfig["direction"]
         concerning = _band_threshold_str(mname, "Concerning", bands_by_name, direction)
@@ -811,7 +803,7 @@ def generate_product_report(result: dict) -> str:
     lines.append("|--------|-------|------|-------------|--------|")
 
     for metric_name, m in p.get("metrics", {}).items():
-        display = metric_name.replace("_", " ").title()
+        display = display_name(metric_name)
         val_str = _metric_value_str(metric_name, m.get("value"))
         band = m.get("band", "N/A")
 
@@ -836,14 +828,14 @@ def generate_product_report(result: dict) -> str:
 
     context = p.get("context_metrics", {})
     if context:
-        lines.append("## Throughput Context")
+        lines.append("## Context (unbanded)")
         lines.append("")
-        lines.append("Volume is not productivity. Shown for context only — not scored, not a target.")
+        lines.append("Shown for context only — not scored, not a target. Volume is not productivity.")
         lines.append("")
         lines.append("| Metric | Value | Previous |")
         lines.append("|--------|-------|----------|")
         for metric_name, m in context.items():
-            display = metric_name.replace("_", " ").title()
+            display = display_name(metric_name)
             val_str = _metric_value_str(metric_name, m.get("value"))
             prev_str = _metric_value_str(metric_name, m.get("prev_value"))
             lines.append(f"| {display} | {val_str} | {prev_str} |")
@@ -907,18 +899,15 @@ def generate_board_report(results: list, month: str) -> str:
     # Build header
     short_names = {
         "deployment_frequency": "Deploy Freq",
-        "commit_intentionality": "Intentionality",
         "change_failure_rate": "CFR",
         "post_release_defect_rate": "Defect Rate",
-        "rework_rate": "Rework",
         "lead_time_days": "Lead Time",
-        "cycle_delivery_accuracy": "Cycle Acc.",
-        "mttr_hours": "MTTR",
+        "restore_time_median_hours": "Restore (med.)",
         "bus_factor": "Bus Factor",
         "knowledge_distribution": "Know. Dist.",
     }
 
-    header_cols = ["Product"] + [short_names.get(k, k.replace("_", " ").title()) for k in all_metric_keys]
+    header_cols = ["Product"] + [short_names.get(k, display_name(k)) for k in all_metric_keys]
     sep_cols = ["-" * max(len(h), 3) for h in header_cols]
     lines.append("| " + " | ".join(header_cols) + " |")
     lines.append("| " + " | ".join(sep_cols) + " |")
@@ -956,7 +945,7 @@ def generate_board_report(results: list, month: str) -> str:
             if prev_band and curr_band and prev_band != curr_band and curr_band not in ("N/A",):
                 direction = m.get("direction", "")
                 arrow = "↑" if direction == "improved" else "↓"
-                display = metric_name.replace("_", " ").title()
+                display = display_name(metric_name)
                 band_moves.append(f"- {r['display_name']} · {display}: {prev_band} → {curr_band} {arrow}")
 
     if band_moves:
@@ -981,8 +970,8 @@ def generate_board_report(results: list, month: str) -> str:
         if scored:
             best = max(scored, key=lambda x: x[1]["score"])  # type: ignore[index]
             worst = min(scored, key=lambda x: x[1]["score"])  # type: ignore[index]
-            best_display = best[0].replace("_", " ").title()
-            worst_display = worst[0].replace("_", " ").title()
+            best_display = display_name(best[0])
+            worst_display = display_name(worst[0])
             lines.append(f"- **Strength:** {best_display} — {best[1]['band']} ({best[1]['score']:.0f})")
             lines.append(f"- **Risk:** {worst_display} — {worst[1]['band']} ({worst[1]['score']:.0f})")
         else:

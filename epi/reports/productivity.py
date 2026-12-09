@@ -25,6 +25,7 @@ from typing import Any
 
 from epi.bot import is_bot
 from epi.config import load_repos_config
+from epi.metrics import compute_bugfix_share
 
 # ─── CONSTANTS ────────────────────────────────────────────────────────────────
 
@@ -234,27 +235,35 @@ You help engineering leaders understand productivity trends across product group
 ## Dashboard structure — three tabs
 
 ### Tab 1: DORA Metrics
-Four groups of banded outcome metrics, then throughput context. One 13-month trend chart per metric,
+Three groups of banded outcome metrics (delivery, quality, team health), then planning, commit mix and throughput as unbanded context. One 13-month trend chart per metric,
 one line per product pillar.
 Solid lines = automated (from git). Dashed lines = manually entered (from monthly YAML — less precise).
 Charts marked "manual" in the header rely on manual input and may be incomplete.
 
-**Delivery (DORA)**
+**Delivery (DORA)** — four of DORA's five metrics. Deployment rework rate is not measured, and time to restore
+counts all sev1/sev2 incidents, which is broader than DORA's failed deployment recovery time.
 - Deployment Frequency — deployments/month (measured by collect-dora-metrics, else manual)
 - Lead Time in Days — median commit-to-production days (measured by collect-dora-metrics, else manual)
 - Change Failure Rate — % deployments rolled back or hotfixed (measured by collect-dora-metrics, else manual)
-- MTTR in Hours — mean time to restore after sev1/sev2 incidents (measured by collect-dora-metrics, else manual)
+- Time to Restore (Median) — median time to restore after sev1/sev2 incidents, banded (measured by collect-dora-metrics, else manual)
+- Longest Restore — context: the longest sev1/sev2 restore of the month, shown with its trend but not banded
 
 **Quality**
 - Post-Release Defect Rate — post-release defects / features shipped (manual, often missing)
-- Rework Rate — % commits that revert or redo recent work (automated)
-
-**Planning**
-- Cycle Delivery Accuracy — % planned work delivered on time (manual, currently missing)
 
 **Team Health**
 - Bus Factor — min engineers whose loss halts a repo (automated)
 - Knowledge Distribution — % repos with multiple active contributors (automated)
+
+**Planning — context, not a target** (unbanded)
+- Cycle Delivery Accuracy — % of committed cycle items delivered (manual, currently missing). Banding it rewards
+  teams that commit to less, so it is shown with its trend only. EPI collects no scope-change data, so it stands alone.
+
+**Commit mix — context, not targets** (unbanded)
+- Commit Intentionality — % of commits classified as feature, bugfix or test (automated). AI tools write tidy commit
+  messages for free, so a band would reward message style, not work.
+- Bug-fix Share — bugfix / (feature + bugfix) commits, from commit classification (automated). Not DORA's deployment
+  rework rate, which EPI does not measure.
 
 **Throughput — context, not targets** (unbanded; volume is not productivity)
 - Commits per Engineer — non-bot commits / headcount (automated)
@@ -1278,7 +1287,7 @@ def _yoy_badge(
 
     The outer div carries *badge_id* so JS can update .badge-val on toggle.
     The range label is static; only the value+color span is rewritten by JS.
-    Set lower_is_better=True for metrics like rework rate where a decrease is good.
+    Set lower_is_better=True for metrics where a decrease is good.
     """
     id_attr = f" id='{badge_id}'" if badge_id else ""
     if from_val is None or to_val is None or from_val == 0:
@@ -1590,19 +1599,29 @@ def _render_health_section(health: dict[str, Any], total_commits: int = 0) -> st
 _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
     {
         "label": "Delivery (DORA)",
-        "metrics": ["deployment_frequency", "lead_time_days", "change_failure_rate", "mttr_hours"],
+        "metrics": [
+            "deployment_frequency",
+            "lead_time_days",
+            "change_failure_rate",
+            "restore_time_median_hours",
+            "restore_time_max_hours",
+        ],
     },
     {
         "label": "Quality",
-        "metrics": ["post_release_defect_rate", "rework_rate"],
-    },
-    {
-        "label": "Planning",
-        "metrics": ["cycle_delivery_accuracy"],
+        "metrics": ["post_release_defect_rate"],
     },
     {
         "label": "Team Health",
         "metrics": ["bus_factor", "knowledge_distribution"],
+    },
+    {
+        "label": "Planning — context, not a target",
+        "metrics": ["cycle_delivery_accuracy"],
+    },
+    {
+        "label": "Commit mix — context, not targets",
+        "metrics": ["commit_intentionality", "bugfix_share"],
     },
     {
         "label": "Throughput — context, not targets",
@@ -1614,48 +1633,39 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
 _CATEGORY_DESCRIPTIONS: dict[str, str] = {
     "Delivery (DORA)": (
         "<strong>How fast and how safely the team delivers to production.</strong> "
-        "The four DORA metrics. collect-dora-metrics measures them from deployment and incident events "
+        "Four of DORA&#39;s five metrics (deployment rework rate is not measured). "
+        "collect-dora-metrics measures them from deployment and incident events "
         "(deployment frequency, median commit-to-deploy lead time, rollback/hotfix change failure rate, "
-        "sev1/sev2 MTTR); otherwise they are entered manually in the monthly YAML. "
+        "median sev1/sev2 time to restore, with the longest restore beside it as unbanded context; "
+        "it counts all sev1/sev2 incidents, broader than DORA&#39;s failed deployment recovery time); "
+        "otherwise they are entered manually in the monthly YAML. "
         "Each shows &#8212; without either."
     ),
     "Quality": (
         "<strong>How reliable the output is.</strong> "
-        "Rework Rate is automated (reverts and fix-commits). "
         "Post-Release Defect Rate requires manual input from release defect logs and shows &#8212; until "
-        "it is available."
-    ),
-    "Planning": (
-        "<strong>How predictable delivery is.</strong> "
-        "Cycle Delivery Accuracy requires manual input from sprint planning data and shows &#8212; until "
-        "it is available."
+        "it is available. The share of bugfix commits is under Commit mix: it counts commits, not defects, "
+        "so it is context rather than a quality score."
     ),
     "Team Health": (
         "<strong>Team sustainability and resilience.</strong> "
         "Bus Factor and Knowledge Distribution are automated from Git (contributor spread across repos)."
+    ),
+    "Planning — context, not a target": (
+        "<strong>Banding planning accuracy rewards teams that commit to less.</strong> "
+        "Shown with its trend, no band. EPI collects no scope-change data, so it is shown on its own. "
+        "Requires manual input from sprint planning data and shows &#8212; until it is available."
+    ),
+    "Commit mix — context, not targets": (
+        "<strong>What the commits were.</strong> "
+        "From commit-message classification. AI tools write tidy commit messages for free, "
+        "so a band would reward message style, not work. Context only."
     ),
     "Throughput — context, not targets": (
         "<strong>Volume is not productivity.</strong> "
         "These show capacity shifts (e.g. after a reorg or a tooling change) and help explain movements in "
         "the metrics above. They are team totals divided by headcount, carry no band, and are never targets."
     ),
-}
-
-# Human-readable labels for each metric.
-_METRIC_DISPLAY_LABELS: dict[str, str] = {
-    "commits_per_engineer": "Commits per Engineer",
-    "deployment_frequency": "Deployment Frequency",
-    "mrs_per_engineer": "MRs per Engineer",
-    "features_shipped": "Features Shipped",
-    "commit_intentionality": "Commit Intentionality",
-    "change_failure_rate": "Change Failure Rate",
-    "post_release_defect_rate": "Post-Release Defect Rate",
-    "rework_rate": "Rework Rate",
-    "lead_time_days": "Lead Time (Days)",
-    "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
-    "mttr_hours": "MTTR (Hours)",
-    "bus_factor": "Bus Factor",
-    "knowledge_distribution": "Knowledge Distribution",
 }
 
 # One-sentence descriptions shown in the info tooltip on each metric chart.
@@ -1668,17 +1678,27 @@ _METRIC_DESCRIPTIONS: dict[str, str] = {
         "context only, and the denominator of the post-release defect rate."
     ),
     "commit_intentionality": (
-        "% of commits with a clear intent prefix (feature, bugfix, test) — "
-        "higher means more deliberate, purposeful work."
+        "% of commits classified as feature, bugfix or test (not other or maintenance) — "
+        "context only: it reflects commit-message style as much as the work."
     ),
     "change_failure_rate": "% of deployments that cause an incident or rollback — lower is better.",
     "post_release_defect_rate": "Defects reported after release / features shipped — lower is better.",
-    "rework_rate": "% of commits that revert, fix, or redo recent work — lower indicates higher first-time quality.",
+    "bugfix_share": (
+        "bugfix / (feature + bugfix) commits, from commit classification. "
+        "Not DORA's deployment rework rate. Context only."
+    ),
     "lead_time_days": "Average days from commit to production deployment — lower means faster flow.",
     "cycle_delivery_accuracy": (
-        "% of planned cycle work delivered on time — measures planning reliability and execution predictability."
+        "% of committed cycle items delivered — context only, not a target: a band would reward committing to less."
     ),
-    "mttr_hours": "Mean time to restore service after an incident in hours — lower is better.",
+    "restore_time_median_hours": (
+        "Median hours to restore service after a sev1/sev2 incident — lower is better. "
+        "The median is not moved by one outlier; the longest restore is shown separately."
+    ),
+    "restore_time_max_hours": (
+        "Longest sev1/sev2 restore of the month in hours — context only, not banded. "
+        "It shows the worst case that the median hides."
+    ),
     "bus_factor": "Minimum number of engineers whose absence would halt progress — higher means safer knowledge spread.",
     "knowledge_distribution": (
         "% of repos with more than one active contributor — higher means less single-point-of-failure risk."
@@ -1739,6 +1759,15 @@ def _get_band_threshold_datasets(metric_name: str) -> list[dict[str, Any]]:
     return datasets
 
 
+def _badge(text: str) -> str:
+    """Small outlined tag shown after a chart title (manual input, context-only)."""
+    return (
+        '<span style=\'font-family:"Azeret Mono",monospace;font-size:0.68rem;'
+        "color:var(--muted);border:1px solid var(--border);border-radius:2px;"
+        f"padding:1px 5px;margin-left:6px;letter-spacing:.04em'>{text}</span>"
+    )
+
+
 def _render_engineering_metrics_section(
     products: list[str],
     display_names: dict[str, str],
@@ -1759,7 +1788,12 @@ def _render_engineering_metrics_section(
     Returns (html_string, scored_cache) so the caller can reuse scored values
     (e.g. for the chat context) without repeating file reads.
     """
-    from epi.scoring import CONTEXT_METRICS, METRIC_BANDS, score_product  # local import — keep deps minimal
+    from epi.scoring import (  # local import — keep deps minimal
+        CONTEXT_METRICS,
+        METRIC_BANDS,
+        display_name,
+        score_product,
+    )
 
     if not products or not months:
         return "", {}
@@ -1844,7 +1878,7 @@ def _render_engineering_metrics_section(
             if not is_git_metric and metric_name not in METRIC_BANDS and metric_name not in CONTEXT_METRICS:
                 continue
 
-            metric_label = _METRIC_DISPLAY_LABELS.get(metric_name, metric_name.replace("_", " ").title())
+            metric_label = display_name(metric_name)
 
             # Build one dataset per product
             product_datasets: list[dict[str, Any]] = []
@@ -1971,17 +2005,12 @@ def _render_engineering_metrics_section(
                 if tip_text
                 else ""
             )
-            manual_badge = (
-                '<span style=\'font-family:"Azeret Mono",monospace;font-size:0.68rem;'
-                "color:var(--muted);border:1px solid var(--border);border-radius:2px;"
-                "padding:1px 5px;margin-left:6px;letter-spacing:.04em'>manual</span>"
-                if metric_name in manual_metrics
-                else ""
-            )
+            manual_badge = _badge("manual") if metric_name in manual_metrics else ""
+            context_badge = _badge("context") if metric_name in CONTEXT_METRICS else ""
             cat_cards.append(
                 f'<div class="chart-card">'
                 f'<div class="chart-card-header">'
-                f"<h2>{_esc(metric_label)}{manual_badge}{tip_html}</h2>"
+                f"<h2>{_esc(metric_label)}{context_badge}{manual_badge}{tip_html}</h2>"
                 f"</div>"
                 f'<div class="chart-wrapper"><canvas id="{chart_id}"></canvas></div>'
                 f"</div>"
@@ -2761,47 +2790,44 @@ def render_repo_page(
         )
         detail_scripts.append(_chart_js(chart_id, months, datasets_d, show_legend=False))
 
-    # Rework rate: % of commits classified as bugfix (reverts/fixes)
-    rework_series: list[float | None] = []
+    # Bug-fix share: bugfix / (feature + bugfix) commits, the same formula as everywhere else
+    share_series: list[float | None] = []
     for m in months:
         md = month_data[m]
         if md is None:
-            rework_series.append(None)
+            share_series.append(None)
             continue
-        total = md.get("commits", {}).get("total", 0)
-        cc = md.get("commit_classification", {})
-        bugfix = cc.get("bugfix", 0)
-        rework_series.append(round(bugfix / total * 100, 1) if total > 0 else None)
-    has_rework = any(v is not None for v in rework_series)
-    if has_rework:
-        rw_chart_id = "chart-rework-rate"
-        rw_ds = _make_dataset("Rework Rate (%)", rework_series, METRIC_COLOUR)
-        rw_badge = ""
-        rw_non_none = [(months[i], v) for i, v in enumerate(rework_series) if v is not None]
-        if len(rw_non_none) >= 2:
-            rw_badge = _yoy_badge(
-                rw_non_none[0][1],
-                rw_non_none[-1][1],
-                rw_non_none[0][0],
-                rw_non_none[-1][0],
-                badge_id=f"badge-{rw_chart_id}",
+        share_series.append(compute_bugfix_share(md.get("commit_classification", {}))["percentage"])
+    has_share = any(v is not None for v in share_series)
+    if has_share:
+        bs_chart_id = "chart-bugfix-share"
+        bs_ds = _make_dataset("Bug-fix Share (%)", share_series, METRIC_COLOUR)
+        bs_badge = ""
+        bs_non_none = [(months[i], v) for i, v in enumerate(share_series) if v is not None]
+        if len(bs_non_none) >= 2:
+            bs_badge = _yoy_badge(
+                bs_non_none[0][1],
+                bs_non_none[-1][1],
+                bs_non_none[0][0],
+                bs_non_none[-1][0],
+                badge_id=f"badge-{bs_chart_id}",
                 lower_is_better=True,
             )
         detail_cards.append(
             f'<div class="chart-card">'
             f'<div class="chart-card-header">'
-            f'<h2>Rework Rate&nbsp;<span class="info-tip" tabindex="0">&#x24D8;'
-            f'<span class="info-tip-body">% of commits classified as bugfix or fix — '
-            f"a proxy for rework. Higher means more time spent fixing rather than building.</span></span></h2>"
+            f'<h2>Bug-fix Share&nbsp;<span class="info-tip" tabindex="0">&#x24D8;'
+            f'<span class="info-tip-body">bugfix / (feature + bugfix) commits, from commit classification. '
+            f"Context only, not a target: it counts commits, not defects.</span></span></h2>"
             f"</div>"
-            f"{rw_badge}"
-            f'<div class="chart-wrapper" style="height:200px"><canvas id="{rw_chart_id}"></canvas></div></div>'
+            f"{bs_badge}"
+            f'<div class="chart-wrapper" style="height:200px"><canvas id="{bs_chart_id}"></canvas></div></div>'
         )
-        detail_scripts.append(_chart_js(rw_chart_id, months, [rw_ds], show_legend=False, y_percent=True))
+        detail_scripts.append(_chart_js(bs_chart_id, months, [bs_ds], show_legend=False, y_percent=True))
     else:
         detail_cards.append(
             '<div class="chart-card">'
-            '<div class="chart-card-header"><h2>Rework Rate</h2></div>'
+            '<div class="chart-card-header"><h2>Bug-fix Share</h2></div>'
             '<div style="height:200px;display:flex;align-items:center;justify-content:center;'
             "color:var(--muted);font-family:'Barlow Condensed',sans-serif;"
             'font-size:0.85rem;letter-spacing:.06em;text-transform:uppercase">No data</div>'

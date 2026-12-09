@@ -132,9 +132,9 @@ class TestDeploymentMetrics(unittest.TestCase):
 
 
 class TestIncidentMetrics(unittest.TestCase):
-    """compute_incident_metrics: severity counts and MTTR."""
+    """compute_incident_metrics: severity counts and time to restore."""
 
-    def test_counts_and_mttr_from_sev1_sev2_only(self):
+    def test_counts_and_restore_time_from_sev1_sev2_only(self):
         incidents = [
             Incident("1", "sev1", ts("2026-03-01T00:00:00Z"), ts("2026-03-01T02:00:00Z")),
             Incident("2", "sev2", ts("2026-03-05T00:00:00Z"), ts("2026-03-05T04:00:00Z")),
@@ -143,15 +143,28 @@ class TestIncidentMetrics(unittest.TestCase):
         ]
         stats = dora.compute_incident_metrics(incidents, "2026-03")
         self.assertEqual(stats["incidents"], {"sev1": 1, "sev2": 1, "sev3": 1})
-        self.assertEqual(stats["mttr_hours"], 3.0)
+        self.assertEqual(stats["restore_time_median_hours"], 3.0)
+        self.assertEqual(stats["restore_time_max_hours"], 4.0)
 
-    def test_no_service_impacting_incidents_is_zero_mttr(self):
+    def test_restore_time_is_median_not_mean(self):
+        incidents = [
+            Incident("1", "sev1", ts("2026-03-01T00:00:00Z"), ts("2026-03-01T01:00:00Z")),
+            Incident("2", "sev1", ts("2026-03-02T00:00:00Z"), ts("2026-03-02T01:00:00Z")),
+            Incident("3", "sev2", ts("2026-03-03T00:00:00Z"), ts("2026-03-03T10:00:00Z")),
+        ]
+        stats = dora.compute_incident_metrics(incidents, "2026-03")
+        self.assertEqual(stats["restore_time_median_hours"], 1.0)  # the mean would be 4.0
+        self.assertEqual(stats["restore_time_max_hours"], 10.0)
+
+    def test_no_service_impacting_incidents_is_zero_restore_time(self):
         stats = dora.compute_incident_metrics([Incident("1", "sev3", ts("2026-03-01T00:00:00Z"))], "2026-03")
-        self.assertEqual(stats["mttr_hours"], 0.0)
+        self.assertEqual(stats["restore_time_median_hours"], 0.0)
+        self.assertEqual(stats["restore_time_max_hours"], 0.0)
 
-    def test_only_unresolved_incidents_leaves_mttr_unknown(self):
+    def test_only_unresolved_incidents_leaves_restore_time_unknown(self):
         stats = dora.compute_incident_metrics([Incident("1", "sev1", ts("2026-03-01T00:00:00Z"))], "2026-03")
-        self.assertIsNone(stats["mttr_hours"])
+        self.assertIsNone(stats["restore_time_median_hours"])
+        self.assertIsNone(stats["restore_time_max_hours"])
         self.assertEqual(stats["unresolved_incidents"], 1)
 
 
@@ -275,11 +288,22 @@ class TestMergeMeasured(unittest.TestCase):
         self.assertEqual(data["dora_collection"]["collected_at"], "2026-04-01")
 
     def test_new_file_gets_template_keys(self):
-        data = dora.merge_measured({}, "alpha", "2026-03", {"mttr_hours": 1.5}, {}, "2026-04-01")
+        data = dora.merge_measured({}, "alpha", "2026-03", {"restore_time_median_hours": 1.5}, {}, "2026-04-01")
         self.assertEqual(data["submitted_by"], "collect-dora-metrics")
         self.assertIn("features_shipped", data)
         self.assertIsNone(data["features_shipped"])
-        self.assertEqual(data["mttr_hours"], 1.5)
+        self.assertEqual(data["restore_time_median_hours"], 1.5)
+        self.assertNotIn("mttr_hours", data)
+
+    def test_measured_restore_time_drops_legacy_mttr_key(self):
+        existing = {"mttr_hours": 4.8, "measured": ["mttr_hours", "rollbacks"], "notes": "kept"}
+        measured = {"restore_time_median_hours": 1.2, "restore_time_max_hours": 20.0}
+        data = dora.merge_measured(existing, "alpha", "2026-03", measured, {}, "2026-04-01")
+        self.assertNotIn("mttr_hours", data)
+        self.assertEqual(data["restore_time_median_hours"], 1.2)
+        self.assertEqual(data["restore_time_max_hours"], 20.0)
+        self.assertEqual(data["measured"], ["restore_time_max_hours", "restore_time_median_hours", "rollbacks"])
+        self.assertEqual(data["notes"], "kept")
 
 
 class TestScoringManualFlag(unittest.TestCase):
@@ -298,12 +322,42 @@ class TestScoringManualFlag(unittest.TestCase):
                 "deployment_frequency": 10,
                 "rollbacks": 1,
                 "lead_time_median_days": 1.5,
-                "mttr_hours": 2.0,
-                "measured": ["deployment_frequency", "rollbacks", "lead_time_median_days", "mttr_hours"],
+                "restore_time_median_hours": 2.0,
+                "restore_time_max_hours": 5.0,
+                "measured": [
+                    "deployment_frequency",
+                    "rollbacks",
+                    "lead_time_median_days",
+                    "restore_time_median_hours",
+                    "restore_time_max_hours",
+                ],
             }
         )
-        for name in ("deployment_frequency", "change_failure_rate", "lead_time_days", "mttr_hours"):
+        for name in ("deployment_frequency", "change_failure_rate", "lead_time_days", "restore_time_median_hours"):
             self.assertFalse(metrics[name]["is_manual"], name)
+
+    def test_legacy_measured_mttr_is_not_manual(self):
+        """Files written before the rename list mttr_hours as measured; it still counts."""
+        metrics = self._score({"mttr_hours": 2.0, "measured": ["mttr_hours"]})
+        self.assertFalse(metrics["restore_time_median_hours"]["is_manual"])
+        self.assertEqual(metrics["restore_time_median_hours"]["value"], 2.0)
+
+    def test_restore_max_is_context_not_banded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            product_dir = Path(tmp) / "products" / "alpha"
+            product_dir.mkdir(parents=True)
+            manual = {
+                "restore_time_median_hours": 1.2,
+                "restore_time_max_hours": 20.0,
+                "measured": ["restore_time_median_hours", "restore_time_max_hours"],
+            }
+            (product_dir / "manual-2026-03.yaml").write_text(yaml.safe_dump(manual))
+            result = score_product("alpha", "2026-03", Path(tmp), repos_config={})
+        self.assertNotIn("restore_time_max_hours", result["metrics"])
+        ctx = result["context_metrics"]["restore_time_max_hours"]
+        self.assertEqual(ctx["value"], 20.0)
+        self.assertFalse(ctx["is_manual"])
+        self.assertNotIn("band", ctx)
 
     def test_cfr_stays_manual_when_rollbacks_hand_entered(self):
         metrics = self._score({"deployment_frequency": 10, "rollbacks": 1, "measured": ["deployment_frequency"]})
@@ -311,9 +365,9 @@ class TestScoringManualFlag(unittest.TestCase):
         self.assertTrue(metrics["change_failure_rate"]["is_manual"])
 
     def test_without_measured_list_everything_is_manual(self):
-        metrics = self._score({"deployment_frequency": 10, "rollbacks": 1, "mttr_hours": 2.0})
+        metrics = self._score({"deployment_frequency": 10, "rollbacks": 1, "restore_time_median_hours": 2.0})
         self.assertTrue(metrics["deployment_frequency"]["is_manual"])
-        self.assertTrue(metrics["mttr_hours"]["is_manual"])
+        self.assertTrue(metrics["restore_time_median_hours"]["is_manual"])
 
 
 class _MockGitLabHandler(BaseHTTPRequestHandler):
@@ -393,7 +447,8 @@ class TestGitLabSource(unittest.TestCase):
         self.assertEqual(measured["rollbacks"], 1)  # hotfix/x
         self.assertEqual(measured["lead_time_median_days"], 1.5)  # c1: 2d, c2: 1d (merge excluded)
         self.assertEqual(measured["incidents"], {"sev1": 1, "sev2": 0, "sev3": 1})
-        self.assertEqual(measured["mttr_hours"], 3.0)
+        self.assertEqual(measured["restore_time_median_hours"], 3.0)
+        self.assertEqual(measured["restore_time_max_hours"], 3.0)
         self.assertEqual(details["deployments"]["source"], "gitlab")
 
     def test_missing_token_leaves_fields_unmeasured(self):
@@ -463,8 +518,13 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(data["deployment_frequency"], 2)  # ci-tools is a support repo
         self.assertEqual(data["rollbacks"], 1)
         self.assertEqual(data["incidents"], {"sev1": 1, "sev2": 0, "sev3": 0})
-        self.assertEqual(data["mttr_hours"], 1.5)
-        self.assertEqual(data["measured"], ["deployment_frequency", "incidents", "mttr_hours", "rollbacks"])
+        self.assertEqual(data["restore_time_median_hours"], 1.5)
+        self.assertEqual(data["restore_time_max_hours"], 1.5)
+        self.assertNotIn("mttr_hours", data)
+        self.assertEqual(
+            data["measured"],
+            ["deployment_frequency", "incidents", "restore_time_max_hours", "restore_time_median_hours", "rollbacks"],
+        )
 
     def test_incident_opened_requires_severity(self):
         with tempfile.TemporaryDirectory() as tmp:

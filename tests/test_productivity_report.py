@@ -361,6 +361,64 @@ class TestLegendVisibility(unittest.TestCase):
         self.assertLess(html.index("Delivery (DORA)"), html.index("Throughput — context, not targets"))
         self.assertIn("Volume is not productivity", html)
 
+    def _render_overview_with_manual(self, manual_yaml: str) -> str:
+        with tempfile.TemporaryDirectory() as base:
+            base_dir = Path(base)
+            product_dir = base_dir / "products" / "testprod"
+            product_dir.mkdir(parents=True)
+            (product_dir / "2026-01_core.json").write_text(json.dumps(self._make_repo_json("core", "2026-01")))
+            (product_dir / "manual-2026-01.yaml").write_text(manual_yaml)
+            (base_dir / "repos.yaml").write_text("products:\n  testprod:\n    display_name: Test Prod\n")
+            return render_overview_page(["testprod"], {"testprod": "Test Prod"}, base_dir, ["2026-01"])
+
+    @staticmethod
+    def _chart_card(html: str, chart_id: str) -> str:
+        """The header markup of the chart card that owns canvas *chart_id*."""
+        card_start = html.rindex('<div class="chart-card">', 0, html.index(f'<canvas id="{chart_id}">'))
+        return html[card_start : html.index(f'<canvas id="{chart_id}">')]
+
+    @staticmethod
+    def _dataset_labels(html: str, chart_id: str) -> list[str]:
+        """Labels of the Chart.js datasets of chart *chart_id* (band lines start with _band_)."""
+        start = html.index(f"getElementById('{chart_id}')")
+        match = re.compile(r"datasets: (\[.*\])\n").search(html, start)
+        assert match is not None
+        return [d["label"] for d in json.loads(match.group(1))]
+
+    def test_overview_charts_commit_intentionality_as_context(self):
+        html = self._render_overview_with_manual("deployment_frequency: 4\n")
+        chart_id = "engmet-commit-intentionality"
+        self.assertIn(chart_id, html)
+        self.assertEqual(self._dataset_labels(html, chart_id), ["Test Prod"])
+        self.assertIn(">context<", self._chart_card(html, chart_id))
+        self.assertIn("Commit mix — context, not targets", html)
+        self.assertIn("reward message style", html)
+        categories = [c["label"] for c in _mod._ENGINEERING_METRIC_CATEGORIES]
+        self.assertLess(categories.index("Commit mix — context, not targets"), categories.index(categories[-1]))
+
+    def test_cycle_delivery_accuracy_chart_has_no_band_lines(self):
+        html = self._render_overview_with_manual("cycle: C1\ncycle_items_committed: 18\ncycle_items_delivered: 15\n")
+        chart_id = "engmet-cycle-delivery-accuracy"
+        self.assertIn(chart_id, html)
+        self.assertEqual(self._dataset_labels(html, chart_id), ["Test Prod"])
+        self.assertIn(">context<", self._chart_card(html, chart_id))
+        self.assertIn("Planning — context, not a target", html)
+        self.assertIn("no scope-change data", html)
+
+    def test_overview_shows_restore_median_and_longest_restore(self):
+        html = self._render_overview_with_manual("restore_time_median_hours: 1.5\nrestore_time_max_hours: 6.0\n")
+        median_id, max_id = "engmet-restore-time-median-hours", "engmet-restore-time-max-hours"
+        self.assertIn(median_id, html)
+        self.assertIn(max_id, html)
+        self.assertIn("Time to Restore (Median)", self._chart_card(html, median_id))
+        self.assertIn("Longest Restore", self._chart_card(html, max_id))
+        # The median is banded; the longest restore is context only
+        self.assertTrue(any(lb.startswith("_band_") for lb in self._dataset_labels(html, median_id)))
+        self.assertEqual(self._dataset_labels(html, max_id), ["Test Prod"])
+        self.assertIn(">context<", self._chart_card(html, max_id))
+        self.assertNotIn(">context<", self._chart_card(html, median_id))
+        self.assertNotIn("MTTR", html)
+
 
 def _make_repo_json_full(
     repo: str,
@@ -482,19 +540,22 @@ class TestRenderRepoPage(unittest.TestCase):
         for metric in _mod.REPO_DETAIL_METRICS:
             self.assertIn(f"chart-{metric['key'].replace('_', '-')}", html)
 
-    def test_repo_page_has_rework_rate_chart(self):
+    def test_repo_page_has_bugfix_share_chart(self):
         with tempfile.TemporaryDirectory() as base:
             base_dir = Path(base)
             product_dir = base_dir / "products" / "testprod"
             product_dir.mkdir(parents=True, exist_ok=True)
-            # 10 commits total, 3 bugfix → rework rate = 30.0 %
+            # 4 feature + 3 bugfix commits → bug-fix share = 3 / (4 + 3) = 42.9 % (not 3 / 10 total)
             data = _make_repo_json_full("repo-x", "2026-01", commits=10, mrs=2)
             data["commit_classification"]["bugfix"] = 3
             (product_dir / "2026-01_repo-x.json").write_text(json.dumps(data))
             html = render_repo_page("repo-x", "testprod", "Test Prod", base_dir, ["2026-01"])
 
-        self.assertIn('id="chart-rework-rate"', html)
-        self.assertIn("30.0", html)  # rework rate value rendered in the JS dataset
+        self.assertIn('id="chart-bugfix-share"', html)
+        self.assertIn("Bug-fix Share", html)
+        self.assertIn("42.9", html)  # share value rendered in the JS dataset
+        self.assertNotIn("Rework", html)
+        self.assertNotIn("chart-rework-rate", html)
 
     def test_activity_section_present_when_data_exists(self):
         with tempfile.TemporaryDirectory() as base:
@@ -1077,3 +1138,73 @@ class TestContributorPrivacy(unittest.TestCase):
             self.assertIn("productivity_alpha_ci-tools.html", links)
             for link in links:
                 self.assertTrue((Path(out) / link).exists(), f"broken link: {link}")
+
+    def _chat_context(self, page_type: str, **kwargs) -> str:
+        return _mod._build_prod_chat_context(page_type, **kwargs)
+
+    def _repo_data(self) -> dict:
+        return {
+            "commits": {"total": 31, "per_contributor": {"Alice Example": 20, "Bob Example": 10, "jenkins": 1}},
+            "commit_classification": {"feature": 20, "bugfix": 10},
+        }
+
+    def test_chat_context_omits_names_without_flag(self):
+        context = self._chat_context(
+            "repo", repo="repo-a", display_name="Alpha", months=["2026-01"], latest_data=self._repo_data()
+        )
+        self.assertNotIn("Alice Example", context)
+        self.assertNotIn("Bob Example", context)
+        self.assertNotIn("top_contributors", context)
+        # The classification still reaches the chat: only names are withheld
+        self.assertIn('"feature": 20', context)
+
+    def test_chat_context_includes_names_with_flag(self):
+        context = json.loads(
+            self._chat_context(
+                "repo",
+                repo="repo-a",
+                display_name="Alpha",
+                months=["2026-01"],
+                latest_data=self._repo_data(),
+                show_contributors=True,
+            )
+        )
+        top = context["top_contributors"]
+        self.assertEqual([c["name"] for c in top], ["Alice Example", "Bob Example"])  # bots are dropped
+        self.assertEqual(top[0]["commits"], 20)
+
+    def test_product_and_overview_chat_context_have_no_names(self):
+        """Characterisation: only the repo page can ever carry names, and only behind the flag."""
+        data = self._repo_data()
+        product = self._chat_context(
+            "product",
+            display_name="Alpha",
+            months=["2026-01"],
+            repos=["repo-a"],
+            repo_metrics={("repo-a", "2026-01"): {"commits": 31}},
+            last_month_raw={"repo-a": data},
+            show_contributors=True,
+        )
+        overview = self._chat_context(
+            "overview",
+            products=["alpha"],
+            display_names={"alpha": "Alpha"},
+            months=["2026-01"],
+            product_metrics={("alpha", "2026-01"): {"commits_per_engineer": 15.5}},
+            scored_metrics={},
+            show_contributors=True,
+        )
+        for name, context in (("product", product), ("overview", overview)):
+            self.assertNotIn("Alice Example", context, name)
+            self.assertNotIn("Bob Example", context, name)
+            self.assertNotIn("top_contributors", context, name)
+
+        # End to end, with real files: no names in the overview or product page HTML at all
+        with tempfile.TemporaryDirectory() as base:
+            base_dir = Path(base)
+            self._write_repo(base_dir)
+            (base_dir / "repos.yaml").write_text("products:\n  alpha:\n    display_name: Alpha\n")
+            overview_html = render_overview_page(["alpha"], {"alpha": "Alpha"}, base_dir, ["2026-01"])
+            product_html = render_product_page("alpha", "Alpha", base_dir, ["2026-01"])
+        self.assertNotIn("Alice Example", overview_html)
+        self.assertNotIn("Alice Example", product_html)

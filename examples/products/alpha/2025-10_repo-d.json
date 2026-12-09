@@ -52,7 +52,7 @@
     "docs": 2,
     "other": 4
   },
-  "rework_rate": {
+  "bugfix_share": {
     "percentage": 30.4,
     "bugfix_count": 7,
     "feature_plus_bugfix": 23
