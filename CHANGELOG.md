@@ -6,6 +6,10 @@ data files, configuration or command-line options needs a new major version.
 
 ## [Unreleased]
 
+### Changed
+
+- Code of conduct updated from Contributor Covenant 2.1 to 3.0.
+
 ## [1.0.0] - 2026-12-10
 
 First release.
