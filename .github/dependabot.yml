@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Wait 3 days after a release before proposing it, so a compromised or broken
+    # release has time to be caught and pulled. Security updates are not delayed.
+    cooldown:
+      default-days: 3
     groups:
       dev-tools:
         dependency-type: development
@@ -13,6 +17,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Wait 3 days after a release before proposing it, so a compromised or broken
+    # release has time to be caught and pulled. Security updates are not delayed.
+    cooldown:
+      default-days: 3
     groups:
       actions:
         patterns: ["*"]
