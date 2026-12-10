@@ -1,6 +1,6 @@
 # Contributor Covenant 3.0 Code of Conduct
 
-EPI has one maintainer, [@mjmetter](https://github.com/mjmetter), is the "Community Moderators" and "Community Managers" this code refers to.
+EPI has one maintainer, [@mjmetter](https://github.com/mjmetter), who acts as the "Community Moderators" and "Community Managers" this code refers to.
 
 ## Our Pledge
 
