@@ -33,7 +33,7 @@ jobs:
   python-versions:
     runs-on: ubuntu-latest
     # Official Python images instead of setup-python: the runner no longer ships 3.9 (end of life).
-    container: python:${{ matrix.python-version }}-slim
+    container: python:${{ matrix.python-version }}  # full image: the tests need git
     strategy:
       fail-fast: false
       matrix:
