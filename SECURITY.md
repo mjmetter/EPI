@@ -5,7 +5,8 @@
 Please don't report security problems in a public issue. Use GitHub's private reporting
 instead: on the repository's **Security** tab, choose **Report a vulnerability**
 ([direct link](https://github.com/mjmetter/EPI/security/advisories/new)). Only the
-maintainer sees the report.
+maintainer sees the report. If you can't use GitHub, email
+[opensource@michaelmetternich.com](mailto:opensource@michaelmetternich.com) instead.
 
 Include what you found, how to reproduce it, and what an attacker could do with it.
 

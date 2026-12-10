@@ -1,14 +1,14 @@
 # Changelog
 
 Notable changes to EPI. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor version
-may change data file keys; old keys keep loading where possible.
+and versions follow [Semantic Versioning](https://semver.org/): a change that breaks existing
+data files, configuration or command-line options needs a new major version.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-10
+## [1.0.0] - 2026-12-10
 
-First tagged release.
+First release.
 
 ### Metrics and scoring
 
@@ -37,5 +37,5 @@ First tagged release.
 - Contribution guide, code of conduct, security policy, issue and pull request templates,
   and Dependabot.
 
-[Unreleased]: https://github.com/mjmetter/EPI/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/mjmetter/EPI/releases/tag/v0.1.0
+[Unreleased]: https://github.com/mjmetter/EPI/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/mjmetter/EPI/releases/tag/v1.0.0

@@ -1,6 +1,6 @@
 [project]
 name = "engineering-productivity-index"
-version = "0.1.0"
+version = "1.0.0"
 description = "Engineering Productivity Index — data collection, scoring, and reporting"
 requires-python = ">=3.9"
 dependencies = [

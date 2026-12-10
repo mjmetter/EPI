@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement privately, to the maintainer ([@mjmetter](https://github.com/mjmetter)). GitHub has no private messages, so open an issue titled "Code of conduct: please contact me" with no details in it; the maintainer will reply with a private way to talk. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement privately, to the maintainer at [opensource@michaelmetternich.com](mailto:opensource@michaelmetternich.com). All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
