@@ -32,17 +32,14 @@ jobs:
   # `check` job so its name, which the branch ruleset requires, stays the same.
   python-versions:
     runs-on: ubuntu-latest
+    # Official Python images instead of setup-python: the runner no longer ships 3.9 (end of life).
+    container: python:${{ matrix.python-version }}-slim
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.9", "3.13"]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
         run: pip install -e ".[dev]"
