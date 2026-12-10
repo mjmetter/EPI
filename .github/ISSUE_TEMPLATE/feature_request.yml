@@ -1,0 +1,34 @@
+name: Feature or metric request
+description: Suggest a new metric, data source or improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What question should this answer?
+      description: Which decision or conversation would this help a team with?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The metric or change, and where the data would come from.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: If it's a metric, is it an outcome or context?
+      description: EPI only puts bands on outcomes. Anything easy to inflate, or that becomes a target once it gets a colour, is shown as unbanded context.
+      options:
+        - Outcome (banded)
+        - Context (unbanded)
+        - Not sure
+        - Not a metric
+  - type: checkboxes
+    id: team-level
+    attributes:
+      label: Team level
+      options:
+        - label: This works at team level and doesn't rank or show named individuals by default.

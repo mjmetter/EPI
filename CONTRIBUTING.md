@@ -1,62 +1,71 @@
-# Contributing to EPI Data
+# Contributing to EPI
 
-## License & Contributor Agreement
+Thanks for considering a contribution. Bug reports, docs fixes, new data sources and new
+metrics are all welcome. This project follows a [Code of Conduct](CODE_OF_CONDUCT.md).
+Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
-This project is licensed under the [MIT License](LICENSE), copyright Michael
-Metternich. By submitting a contribution (pull/merge request, patch, or other
-content) to this project, you agree that:
+## Before you start
 
-1. Your contribution is licensed to the project under the same MIT License, and
-2. You grant Michael Metternich, as maintainer, a perpetual, worldwide,
-   non-exclusive license to use, modify, relicense, and sublicense your
-   contribution as part of the project — including in versions distributed
-   under different license terms in the future.
+- **Small fixes** (typos, docs, an obvious bug): open a pull request directly.
+- **Bigger changes** (a new metric, a new data source, a change to scoring): open an
+  issue first, so we can agree on the approach before you put in the work.
+- Looking for a place to start? Try issues labelled
+  [`good first issue`](https://github.com/mjmetter/EPI/labels/good%20first%20issue).
 
-This keeps the project's licensing simple and consistent for everyone who
-depends on it, while ensuring contributors always retain the rights to their
-own original work outside this project. If your employer requires a signed
-CLA before you can contribute, reach out before opening a merge request.
+EPI has a few principles that decide what gets merged (see "Recommended use" in the
+[README](README.md#recommended-use)):
 
-## Getting Started
+- **Team level, not individuals.** Nothing ranks or shows named people by default.
+- **Each metric stands on its own.** No composite score.
+- **Bands only for outcomes.** Anything that is easy to inflate, or turns into a target
+  once it has a band, is shown as unbanded context (`CONTEXT_METRICS`).
+
+## Licence
+
+EPI is licensed under the [MIT License](LICENSE). By submitting a contribution, you agree
+that it is licensed under the same MIT License ("inbound = outbound"). You keep the
+copyright to your work.
+
+## Getting started
 
 ```bash
-git clone <repo-url> && cd epi-data
-make setup          # Creates .venv, installs all dependencies
+# Fork the repository on GitHub, then:
+git clone https://github.com/<your-username>/EPI.git && cd EPI
+make setup          # creates .venv and installs all dependencies
 source .venv/bin/activate
-make check          # Verify everything works: lint + typecheck + test
+make check          # lint + type check + tests, the same as CI
 ```
 
-## Development Loop
+## Development loop
 
 ```bash
-make format         # Auto-fix formatting and import order
-make check          # Lint + typecheck + test (same as CI)
-git add <files>
+git checkout -b short-description-of-change
+make format         # auto-fix formatting and import order
+make check          # lint + type check + tests (same as CI)
 git commit
+git push origin short-description-of-change   # then open a pull request
 ```
 
-## Branch Naming
+## Code style
 
-`<your-name>/<short-description>` — e.g., `michael/add-jira-metric`
+All enforced by CI, so you don't need to memorise rules:
 
-No gitflow, no prefixes. Keep it simple.
-
-## Code Style
-
-All enforced by CI — you don't need to memorise rules:
-
-- **120-char line limit** (ruff)
+- **120-character line limit** (ruff)
 - **Double quotes** (ruff format)
 - **Sorted imports** (ruff isort)
-- **Type checking** (mypy, gentle config — no annotation requirements, but function bodies are checked)
-- Run `make format` to auto-fix most issues
+- **Type checking** (mypy, gentle config: no annotation requirements, but function bodies are checked)
+- Run `make format` to fix most issues automatically
 
-## Merge Request Expectations
+## Pull request expectations
 
-- CI must be green (lint + typecheck + test)
-- Add tests for new logic
-- Keep changes focused — one concern per MR
-- No new runtime dependencies without discussion (PyYAML is the only one by design)
+- CI must be green (lint + type check + tests). `main` is protected: every change goes
+  through a pull request with passing CI.
+- Add tests for new logic.
+- Keep changes focused: one concern per pull request.
+- No new runtime dependencies without discussion. PyYAML and Jinja2 are the only ones,
+  by design.
+- Docs that describe the code (README, SCORING_DESIGN.md, `metrics_reference.csv`) stay
+  in line with it.
 
 ## Adding a New Metric
 

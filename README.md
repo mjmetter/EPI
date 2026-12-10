@@ -370,5 +370,5 @@ See [SCORING_DESIGN.md](SCORING_DESIGN.md) for threshold rationale and scoring m
 
 Copyright © Michael Metternich. Licensed under the [MIT License](LICENSE) — free
 to use, modify, and self-host, with attribution retained per the license terms.
-See [CONTRIBUTING.md](CONTRIBUTING.md#license--contributor-agreement) for the
-terms that apply to contributions.
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security
+problems privately, as described in [SECURITY.md](SECURITY.md).
