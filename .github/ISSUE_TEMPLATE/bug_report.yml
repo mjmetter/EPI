@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in EPI doesn't work as described.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Ideally with the example data (`--base-dir examples`). Please remove tokens, hostnames and names from anything you paste.
+      placeholder: |
+        1. generate-productivity-report --base-dir examples --output-dir reports
+        2. ...
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of EPI
+      options:
+        - collect-git-metrics
+        - collect-repo-health
+        - collect-dora-metrics / record-dora-event
+        - importers (incidents CSV, uptime)
+        - scoring
+        - dashboard / report
+        - chat panel
+        - docs
+        - other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: EPI version or commit
+      placeholder: 0.1.0, or the output of `git rev-parse --short HEAD`
+  - type: input
+    id: environment
+    attributes:
+      label: Python version and OS
+      placeholder: Python 3.11, macOS 15
+  - type: input
+    id: source
+    attributes:
+      label: Data source
+      description: GitLab.com or self-hosted, Jira or Linear, CI system, and so on.
