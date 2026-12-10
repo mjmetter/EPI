@@ -10,6 +10,7 @@ data files, configuration or command-line options needs a new major version.
 
 - Code of conduct updated from Contributor Covenant 2.1 to 3.0.
 - Dependabot waits 3 days after a release before proposing a version update.
+- CI pins GitHub Actions to a commit SHA instead of a version tag; Dependabot keeps the SHA and its version comment up to date.
 
 ## [1.0.0] - 2026-12-10
 
