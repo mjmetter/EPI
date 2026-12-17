@@ -165,7 +165,29 @@ class TestIncidentMetrics(unittest.TestCase):
         stats = dora.compute_incident_metrics([Incident("1", "sev1", ts("2026-03-01T00:00:00Z"))], "2026-03")
         self.assertIsNone(stats["restore_time_median_hours"])
         self.assertIsNone(stats["restore_time_max_hours"])
+        self.assertEqual(stats["failed_deployment_recovery_median_hours"], 0.0)
         self.assertEqual(stats["unresolved_incidents"], 1)
+
+    def test_failed_deployment_recovery_counts_only_deployment_caused_sev1_sev2(self):
+        incidents = [
+            Incident("1", "sev1", ts("2026-03-01T00:00:00Z"), ts("2026-03-01T01:00:00Z"), caused_by_deployment=True),
+            Incident("2", "sev2", ts("2026-03-02T00:00:00Z"), ts("2026-03-02T03:00:00Z"), caused_by_deployment=True),
+            Incident("3", "sev1", ts("2026-03-03T00:00:00Z"), ts("2026-03-03T20:00:00Z"), caused_by_deployment=False),
+            Incident("4", "sev3", ts("2026-03-04T00:00:00Z"), ts("2026-03-04T10:00:00Z"), caused_by_deployment=True),
+        ]
+        stats = dora.compute_incident_metrics(incidents, "2026-03")
+        self.assertEqual(stats["restore_time_median_hours"], 3.0)
+        self.assertEqual(stats["restore_time_max_hours"], 20.0)
+        self.assertEqual(stats["failed_deployment_recovery_median_hours"], 2.0)
+
+    def test_unresolved_deployment_incident_leaves_deployment_recovery_unknown(self):
+        incidents = [
+            Incident("1", "sev1", ts("2026-03-01T00:00:00Z"), ts("2026-03-01T04:00:00Z"), caused_by_deployment=False),
+            Incident("2", "sev2", ts("2026-03-02T00:00:00Z"), None, caused_by_deployment=True),
+        ]
+        stats = dora.compute_incident_metrics(incidents, "2026-03")
+        self.assertEqual(stats["restore_time_median_hours"], 4.0)
+        self.assertIsNone(stats["failed_deployment_recovery_median_hours"])
 
 
 class TestEventLog(unittest.TestCase):
@@ -225,7 +247,37 @@ class TestEventLog(unittest.TestCase):
         incidents = {i.id: i for i in dora.incidents_from_events(events)}
         self.assertEqual(set(incidents), {"7", "8"})
         self.assertEqual(incidents["7"].resolved_at, ts("2026-03-01T05:00:00Z"))
+        self.assertFalse(incidents["7"].caused_by_deployment)
+        self.assertEqual(incidents["7"].deployment_sha, "")
         self.assertIsNone(incidents["8"].resolved_at)
+
+    def test_incident_events_preserve_deployment_attribution(self):
+        events = [
+            {
+                "type": "incident",
+                "id": "10",
+                "action": "opened",
+                "severity": "sev1",
+                "caused_by_deployment": True,
+                "deployment_sha": "deadbeef",
+                "timestamp": "2026-03-01T00:00:00Z",
+            },
+            {
+                "type": "incident",
+                "id": "11",
+                "action": "opened",
+                "severity": "sev2",
+                "deployment_sha": "cafebabe",
+                "timestamp": "2026-03-02T00:00:00Z",
+            },
+            {"type": "incident", "id": "10", "action": "resolved", "timestamp": "2026-03-01T02:00:00Z"},
+        ]
+        incidents = {i.id: i for i in dora.incidents_from_events(events)}
+        self.assertTrue(incidents["10"].caused_by_deployment)
+        self.assertEqual(incidents["10"].deployment_sha, "deadbeef")
+        self.assertEqual(incidents["10"].resolved_at, ts("2026-03-01T02:00:00Z"))
+        self.assertTrue(incidents["11"].caused_by_deployment)
+        self.assertEqual(incidents["11"].deployment_sha, "cafebabe")
 
 
 class TestLocalCommitTimes(unittest.TestCase):
@@ -349,15 +401,25 @@ class TestScoringManualFlag(unittest.TestCase):
             manual = {
                 "restore_time_median_hours": 1.2,
                 "restore_time_max_hours": 20.0,
-                "measured": ["restore_time_median_hours", "restore_time_max_hours"],
+                "failed_deployment_recovery_median_hours": 0.8,
+                "measured": [
+                    "restore_time_median_hours",
+                    "restore_time_max_hours",
+                    "failed_deployment_recovery_median_hours",
+                ],
             }
             (product_dir / "manual-2026-03.yaml").write_text(yaml.safe_dump(manual))
             result = score_product("alpha", "2026-03", Path(tmp), repos_config={})
         self.assertNotIn("restore_time_max_hours", result["metrics"])
+        self.assertNotIn("failed_deployment_recovery_median_hours", result["metrics"])
         ctx = result["context_metrics"]["restore_time_max_hours"]
         self.assertEqual(ctx["value"], 20.0)
         self.assertFalse(ctx["is_manual"])
         self.assertNotIn("band", ctx)
+        dep_ctx = result["context_metrics"]["failed_deployment_recovery_median_hours"]
+        self.assertEqual(dep_ctx["value"], 0.8)
+        self.assertFalse(dep_ctx["is_manual"])
+        self.assertNotIn("band", dep_ctx)
 
     def test_cfr_stays_manual_when_rollbacks_hand_entered(self):
         metrics = self._score({"deployment_frequency": 10, "rollbacks": 1, "measured": ["deployment_frequency"]})
@@ -520,11 +582,78 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(data["incidents"], {"sev1": 1, "sev2": 0, "sev3": 0})
         self.assertEqual(data["restore_time_median_hours"], 1.5)
         self.assertEqual(data["restore_time_max_hours"], 1.5)
+        self.assertEqual(data["failed_deployment_recovery_median_hours"], 0.0)
         self.assertNotIn("mttr_hours", data)
         self.assertEqual(
             data["measured"],
-            ["deployment_frequency", "incidents", "restore_time_max_hours", "restore_time_median_hours", "rollbacks"],
+            [
+                "deployment_frequency",
+                "failed_deployment_recovery_median_hours",
+                "incidents",
+                "restore_time_max_hours",
+                "restore_time_median_hours",
+                "rollbacks",
+            ],
         )
+
+    def test_record_deployment_caused_incident_and_collect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "repos.yaml").write_text(
+                yaml.safe_dump(
+                    {
+                        "products": {
+                            "alpha": {"dora": {"deployments": {"source": "events"}, "incidents": {"source": "events"}}}
+                        }
+                    }
+                )
+            )
+
+            def record(*args):
+                with patch("sys.argv", ["record-dora-event", "--product", "alpha", "--base-dir", tmp, *args]):
+                    dora.record_event_main()
+
+            record(
+                "--timestamp",
+                "2026-03-01T00:00:00Z",
+                "incident",
+                "--id",
+                "D1",
+                "--action",
+                "opened",
+                "--severity",
+                "sev1",
+                "--caused-by-deployment",
+                "--deployment-sha",
+                "abc123",
+            )
+            record("--timestamp", "2026-03-01T02:00:00Z", "incident", "--id", "D1", "--action", "resolved")
+            record(
+                "--timestamp",
+                "2026-03-02T00:00:00Z",
+                "incident",
+                "--id",
+                "O1",
+                "--action",
+                "opened",
+                "--severity",
+                "sev2",
+            )
+            record("--timestamp", "2026-03-02T10:00:00Z", "incident", "--id", "O1", "--action", "resolved")
+
+            with patch(
+                "sys.argv", ["collect-dora-metrics", "--product", "alpha", "--month", "2026-03", "--base-dir", tmp]
+            ):
+                dora.main()
+
+            events = dora.read_events(Path(tmp, "products", "alpha"))
+            data = yaml.safe_load(Path(tmp, "products", "alpha", "manual-2026-03.yaml").read_text())
+
+        self.assertTrue(events[0]["caused_by_deployment"])
+        self.assertEqual(events[0]["deployment_sha"], "abc123")
+        self.assertNotIn("caused_by_deployment", events[2])
+        self.assertEqual(data["restore_time_median_hours"], 6.0)
+        self.assertEqual(data["restore_time_max_hours"], 10.0)
+        self.assertEqual(data["failed_deployment_recovery_median_hours"], 2.0)
 
     def test_incident_opened_requires_severity(self):
         with tempfile.TemporaryDirectory() as tmp:

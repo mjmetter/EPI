@@ -727,11 +727,13 @@ class TestBugfixShareCommitLevel(unittest.TestCase):
                 "mrs_per_engineer",
                 "features_shipped",
                 "restore_time_max_hours",
+                "failed_deployment_recovery_median_hours",
                 "cycle_delivery_accuracy",
                 "commit_intentionality",
                 "bugfix_share",
             },
         )
+        self.assertEqual(_metric_value_str("failed_deployment_recovery_median_hours", 1.5), "1.5h")
         self.assertFalse(set(METRIC_BANDS) & set(CONTEXT_METRICS))
 
 

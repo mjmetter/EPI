@@ -1605,6 +1605,7 @@ _ENGINEERING_METRIC_CATEGORIES: list[dict[str, Any]] = [
             "change_failure_rate",
             "restore_time_median_hours",
             "restore_time_max_hours",
+            "failed_deployment_recovery_median_hours",
         ],
     },
     {
@@ -1636,8 +1637,8 @@ _CATEGORY_DESCRIPTIONS: dict[str, str] = {
         "Four of DORA&#39;s five metrics (deployment rework rate is not measured). "
         "collect-dora-metrics measures them from deployment and incident events "
         "(deployment frequency, median commit-to-deploy lead time, rollback/hotfix change failure rate, "
-        "median sev1/sev2 time to restore, with the longest restore beside it as unbanded context; "
-        "it counts all sev1/sev2 incidents, broader than DORA&#39;s failed deployment recovery time); "
+        "median sev1/sev2 time to restore, with the longest restore and deployment-caused recovery time "
+        "beside it as unbanded context); "
         "otherwise they are entered manually in the monthly YAML. "
         "Each shows &#8212; without either."
     ),
@@ -1698,6 +1699,10 @@ _METRIC_DESCRIPTIONS: dict[str, str] = {
     "restore_time_max_hours": (
         "Longest sev1/sev2 restore of the month in hours — context only, not banded. "
         "It shows the worst case that the median hides."
+    ),
+    "failed_deployment_recovery_median_hours": (
+        "Median hours to restore service after a deployment-caused sev1/sev2 incident — "
+        "DORA&#39;s failed deployment recovery time, shown as unbanded context."
     ),
     "bus_factor": "Minimum number of engineers whose absence would halt progress — higher means safer knowledge spread.",
     "knowledge_distribution": (
