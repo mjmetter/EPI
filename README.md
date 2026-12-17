@@ -17,6 +17,11 @@ EPI is built for **team-level, per-metric improvement**, not for judging people.
 
 Don't use EPI for individual performance reviews. If your organisation has a works council or similar employee representation, involve them before rolling it out.
 
+**Deliberately not measured:**
+
+- **Individual working hours or out-of-hours activity.** Commit timestamps are personal data, in a small team even an aggregate points at individuals, and in many countries this kind of monitoring needs the works council's consent. If someone is working at all hours, a manager who asks how each person is doing will notice sooner than a chart. Background: [Nobody asked them to work more](https://michaelmetternich.com/articles/nobody-asked-them-to-work-more/).
+- **AI tool usage per person.** See [AI Adoption](#ai-health-metrics-collect-repo-health): team-level rollout context only.
+
 ## Quick Start
 
 ```bash
@@ -318,6 +323,12 @@ outcome metrics, not measures of productivity in themselves.
 | AI-Assisted Commits | % commits with Claude/Cursor co-authorship markers |
 | Cursor Tab / Composer | Line attribution from Cursor analytics API |
 | Co-authored MRs | MRs with AI co-author labels in GitLab |
+
+AI Adoption is **rollout context, not a target**. It shows whether a rollout is landing; it says
+nothing about whether teams deliver better. Don't rank teams on it or set goals for it, and consider
+hiding it once the rollout is done: as soon as teams are judged on agent usage, an idle agent starts
+to look like waste, and developers start keeping every agent busy instead of finishing work.
+Background: [An idle agent is not waste](https://michaelmetternich.com/articles/an-idle-agent-is-not-waste/).
 
 ### DORA Metrics (`collect-dora-metrics`)
 
