@@ -160,13 +160,33 @@ class TestIncidentMetrics(unittest.TestCase):
         stats = dora.compute_incident_metrics([Incident("1", "sev3", ts("2026-03-01T00:00:00Z"))], "2026-03")
         self.assertEqual(stats["restore_time_median_hours"], 0.0)
         self.assertEqual(stats["restore_time_max_hours"], 0.0)
+        self.assertIsNone(stats["failed_deployment_recovery_median_hours"])
 
     def test_only_unresolved_incidents_leaves_restore_time_unknown(self):
         stats = dora.compute_incident_metrics([Incident("1", "sev1", ts("2026-03-01T00:00:00Z"))], "2026-03")
         self.assertIsNone(stats["restore_time_median_hours"])
         self.assertIsNone(stats["restore_time_max_hours"])
-        self.assertEqual(stats["failed_deployment_recovery_median_hours"], 0.0)
+        self.assertIsNone(stats["failed_deployment_recovery_median_hours"])
         self.assertEqual(stats["unresolved_incidents"], 1)
+
+    def test_unflagged_incidents_leave_failed_deployment_recovery_none(self):
+        """GitLab-style incidents without caused_by_deployment leave the field None, not 0.0."""
+        incidents = [
+            Incident("1", "sev1", ts("2026-03-01T00:00:00Z"), ts("2026-03-01T02:00:00Z")),
+            Incident("2", "sev2", ts("2026-03-02T00:00:00Z"), ts("2026-03-02T04:00:00Z")),
+        ]
+        stats = dora.compute_incident_metrics(incidents, "2026-03")
+        self.assertEqual(stats["restore_time_median_hours"], 3.0)
+        self.assertIsNone(stats["failed_deployment_recovery_median_hours"])
+
+    def test_flagged_resolved_incidents_compute_failed_deployment_recovery_median(self):
+        incidents = [
+            Incident("1", "sev1", ts("2026-03-01T00:00:00Z"), ts("2026-03-01T01:00:00Z"), caused_by_deployment=True),
+            Incident("2", "sev2", ts("2026-03-02T00:00:00Z"), ts("2026-03-02T02:00:00Z"), caused_by_deployment=True),
+            Incident("3", "sev1", ts("2026-03-03T00:00:00Z"), ts("2026-03-03T06:00:00Z"), caused_by_deployment=True),
+        ]
+        stats = dora.compute_incident_metrics(incidents, "2026-03")
+        self.assertEqual(stats["failed_deployment_recovery_median_hours"], 2.0)
 
     def test_failed_deployment_recovery_counts_only_deployment_caused_sev1_sev2(self):
         incidents = [
@@ -582,13 +602,12 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(data["incidents"], {"sev1": 1, "sev2": 0, "sev3": 0})
         self.assertEqual(data["restore_time_median_hours"], 1.5)
         self.assertEqual(data["restore_time_max_hours"], 1.5)
-        self.assertEqual(data["failed_deployment_recovery_median_hours"], 0.0)
+        self.assertNotIn("failed_deployment_recovery_median_hours", data)
         self.assertNotIn("mttr_hours", data)
         self.assertEqual(
             data["measured"],
             [
                 "deployment_frequency",
-                "failed_deployment_recovery_median_hours",
                 "incidents",
                 "restore_time_max_hours",
                 "restore_time_median_hours",
@@ -654,6 +673,7 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(data["restore_time_median_hours"], 6.0)
         self.assertEqual(data["restore_time_max_hours"], 10.0)
         self.assertEqual(data["failed_deployment_recovery_median_hours"], 2.0)
+        self.assertIn("failed_deployment_recovery_median_hours", data["measured"])
 
     def test_incident_opened_requires_severity(self):
         with tempfile.TemporaryDirectory() as tmp:

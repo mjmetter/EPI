@@ -187,15 +187,16 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
     Time to restore covers sev1 + sev2 only (service-impacting), like import-incidents-csv.
     The median is the banded metric; the longest restore and the deployment-caused median
     (DORA's failed deployment recovery time) are reported beside it as context.
-    Each is 0.0 when there were no matching incidents (scored as Elite) and None when
-    there were some but none is resolved yet.
+    Overall restore median and max are 0.0 when there were no sev1/sev2 incidents (scored
+    as Elite) and None when there were some but none is resolved yet.
+    failed_deployment_recovery_median_hours is not scored and is None unless at least one
+    deployment-caused sev1/sev2 incident in the month is resolved.
     """
     start, end = month_bounds(month)
     counts = dict.fromkeys(SEVERITIES, 0)
     restore_h: list[float] = []
     unresolved = 0
     deploy_restore_h: list[float] = []
-    deploy_unresolved = 0
 
     for inc in incidents:
         if not (start <= inc.opened_at < end):
@@ -204,8 +205,6 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
         if inc.severity in ("sev1", "sev2"):
             if inc.resolved_at is None:
                 unresolved += 1
-                if inc.caused_by_deployment:
-                    deploy_unresolved += 1
             else:
                 duration_h = max(0.0, (inc.resolved_at - inc.opened_at).total_seconds() / 3600)
                 restore_h.append(duration_h)
@@ -213,7 +212,7 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
                     deploy_restore_h.append(duration_h)
 
     median_h, max_h = restore_time_stats(restore_h, any_service_impacting=bool(unresolved))
-    deploy_median_h, _ = restore_time_stats(deploy_restore_h, any_service_impacting=bool(deploy_unresolved))
+    deploy_median_h = round(statistics.median(deploy_restore_h), 1) if deploy_restore_h else None
 
     return {
         "incidents": counts,
