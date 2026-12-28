@@ -6,6 +6,15 @@ data files, configuration or command-line options needs a new major version.
 
 ## [Unreleased]
 
+### Added
+
+- Failed deployment recovery time (DORA): `record-dora-event incident --action opened` takes
+  `--caused-by-deployment` and `--deployment-sha`, and `collect-dora-metrics` reports
+  `failed_deployment_recovery_median_hours`, the median restore over deployment-caused
+  sev1/sev2 incidents, as unbanded context. It is `null` when no incident in the month is
+  flagged; GitLab incidents can't carry the flag. Thanks to @techkayacodes, EPI's first
+  outside contributor (#15).
+
 ### Changed
 
 - Code of conduct updated from Contributor Covenant 2.1 to 3.0.
