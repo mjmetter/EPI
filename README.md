@@ -4,7 +4,7 @@ Engineering Productivity Index — DORA-aligned metrics collection, scoring, and
 
 > Extracted from internal work at Bloomreach and published with permission; pre-release history squashed for confidentiality.
 
-The story behind it, what I learned and how to use it: [Measuring an AI rollout without counting lines of code](https://michaelmetternich.com/articles/measuring-an-ai-rollout/). The rollout it measured: [Rolling out AI coding tools to a big engineering org](https://michaelmetternich.com/articles/rolling-out-ai-coding-tools/).
+The story behind it, what I learned and how to use it: [Measuring an AI rollout without counting lines of code](https://michaelmetternich.com/articles/measuring-an-ai-rollout/). The rollout it measured: [Rolling out AI coding tools to 255 engineers](https://michaelmetternich.com/articles/rolling-out-ai-coding-tools/).
 
 ## Recommended use
 
