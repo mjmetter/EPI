@@ -406,16 +406,25 @@ class TestLegendVisibility(unittest.TestCase):
         self.assertIn("no scope-change data", html)
 
     def test_overview_shows_restore_median_and_longest_restore(self):
-        html = self._render_overview_with_manual("restore_time_median_hours: 1.5\nrestore_time_max_hours: 6.0\n")
+        html = self._render_overview_with_manual(
+            "restore_time_median_hours: 1.5\n"
+            "restore_time_max_hours: 6.0\n"
+            "failed_deployment_recovery_median_hours: 1.0\n"
+        )
         median_id, max_id = "engmet-restore-time-median-hours", "engmet-restore-time-max-hours"
+        dep_id = "engmet-failed-deployment-recovery-median-hours"
         self.assertIn(median_id, html)
         self.assertIn(max_id, html)
+        self.assertIn(dep_id, html)
         self.assertIn("Time to Restore (Median)", self._chart_card(html, median_id))
         self.assertIn("Longest Restore", self._chart_card(html, max_id))
-        # The median is banded; the longest restore is context only
+        self.assertIn("Failed Deployment Recovery (Median)", self._chart_card(html, dep_id))
+        # The median is banded; the longest restore and failed deployment recovery are context only
         self.assertTrue(any(lb.startswith("_band_") for lb in self._dataset_labels(html, median_id)))
         self.assertEqual(self._dataset_labels(html, max_id), ["Test Prod"])
+        self.assertEqual(self._dataset_labels(html, dep_id), ["Test Prod"])
         self.assertIn(">context<", self._chart_card(html, max_id))
+        self.assertIn(">context<", self._chart_card(html, dep_id))
         self.assertNotIn(">context<", self._chart_card(html, median_id))
         self.assertNotIn("MTTR", html)
 

@@ -19,8 +19,10 @@ Measured fields:
   incidents.sev1..sev3   incidents opened in the month, by severity
   restore_time_median_hours  median time to restore over resolved sev1 + sev2 incidents
   restore_time_max_hours     longest restore of the month (context, not banded)
+  failed_deployment_recovery_median_hours  median restore over deployment-caused sev1 + sev2 incidents (context)
 
-Counts all sev1/sev2 incidents, broader than DORA's failed deployment recovery time.
+Counts all sev1/sev2 incidents, broader than DORA's failed deployment recovery time;
+failed_deployment_recovery_median_hours reports the deployment-caused subset beside it.
 
 Event sources, configured per product in repos.yaml under `dora:`:
   gitlab   Deployments API (an environment, default "production") and incidents
@@ -69,7 +71,11 @@ _SEVERITY_LABEL = re.compile(r"^(?:severity::\s*|sev\s*|s)([1-4])$|^p([0-3])$", 
 
 # Manual-YAML fields this collector can fill in
 DEPLOYMENT_FIELDS = ("deployment_frequency", "rollbacks", "lead_time_median_days")
-RESTORE_FIELDS = ("restore_time_median_hours", "restore_time_max_hours")
+RESTORE_FIELDS = (
+    "restore_time_median_hours",
+    "restore_time_max_hours",
+    "failed_deployment_recovery_median_hours",
+)
 INCIDENT_FIELDS = ("incidents", *RESTORE_FIELDS)
 
 
@@ -92,6 +98,8 @@ class Incident:
     severity: str
     opened_at: datetime
     resolved_at: datetime | None = None
+    caused_by_deployment: bool = False
+    deployment_sha: str = ""
 
 
 # (repo, from_sha, to_sha) → {commit sha: author time} for from_sha..to_sha, merge
@@ -177,14 +185,18 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
     """Count incidents opened in the month by severity and compute time to restore.
 
     Time to restore covers sev1 + sev2 only (service-impacting), like import-incidents-csv.
-    The median is the banded metric; the longest restore is reported beside it as context.
-    Both are 0.0 when there were no such incidents (scored as Elite) and None when
-    there were some but none is resolved yet.
+    The median is the banded metric; the longest restore and the deployment-caused median
+    (DORA's failed deployment recovery time) are reported beside it as context.
+    Overall restore median and max are 0.0 when there were no sev1/sev2 incidents (scored
+    as Elite) and None when there were some but none is resolved yet.
+    failed_deployment_recovery_median_hours is not scored and is None unless at least one
+    deployment-caused sev1/sev2 incident in the month is resolved.
     """
     start, end = month_bounds(month)
     counts = dict.fromkeys(SEVERITIES, 0)
     restore_h: list[float] = []
     unresolved = 0
+    deploy_restore_h: list[float] = []
 
     for inc in incidents:
         if not (start <= inc.opened_at < end):
@@ -194,14 +206,19 @@ def compute_incident_metrics(incidents: list[Incident], month: str) -> dict:
             if inc.resolved_at is None:
                 unresolved += 1
             else:
-                restore_h.append(max(0.0, (inc.resolved_at - inc.opened_at).total_seconds() / 3600))
+                duration_h = max(0.0, (inc.resolved_at - inc.opened_at).total_seconds() / 3600)
+                restore_h.append(duration_h)
+                if inc.caused_by_deployment:
+                    deploy_restore_h.append(duration_h)
 
     median_h, max_h = restore_time_stats(restore_h, any_service_impacting=bool(unresolved))
+    deploy_median_h = round(statistics.median(deploy_restore_h), 1) if deploy_restore_h else None
 
     return {
         "incidents": counts,
         "restore_time_median_hours": median_h,
         "restore_time_max_hours": max_h,
+        "failed_deployment_recovery_median_hours": deploy_median_h,
         "unresolved_incidents": unresolved,
     }
 
@@ -269,14 +286,29 @@ def incidents_from_events(events: list[dict]) -> list[Incident]:
                 severity = e.get("severity", "sev3")
                 if severity not in SEVERITIES:
                     raise ValueError(f"unknown severity '{severity}'")
-                opened[inc_id] = Incident(id=inc_id, severity=severity, opened_at=ts)
+                deployment_sha = str(e.get("deployment_sha", ""))
+                caused_by_deployment = bool(e.get("caused_by_deployment", False) or deployment_sha)
+                opened[inc_id] = Incident(
+                    id=inc_id,
+                    severity=severity,
+                    opened_at=ts,
+                    caused_by_deployment=caused_by_deployment,
+                    deployment_sha=deployment_sha,
+                )
             elif e.get("action") == "resolved":
                 resolved[inc_id] = ts
         except (KeyError, ValueError) as err:
             print(f"  Warning: skipping invalid incident event {e}: {err}", file=sys.stderr)
 
     return [
-        Incident(id=i.id, severity=i.severity, opened_at=i.opened_at, resolved_at=resolved.get(i.id))
+        Incident(
+            id=i.id,
+            severity=i.severity,
+            opened_at=i.opened_at,
+            resolved_at=resolved.get(i.id),
+            caused_by_deployment=i.caused_by_deployment,
+            deployment_sha=i.deployment_sha,
+        )
         for i in opened.values()
     ]
 
@@ -454,6 +486,7 @@ _TEMPLATE_KEYS = (
     "incidents",
     "restore_time_median_hours",
     "restore_time_max_hours",
+    "failed_deployment_recovery_median_hours",
     "notes",
 )
 
@@ -590,7 +623,8 @@ def collect_product(product: str, product_config: dict, month: str, product_dir:
             print(
                 f"  Incidents ({source}): sev1={sev['sev1']} sev2={sev['sev2']} sev3={sev['sev3']}, "
                 f"time to restore median {stats['restore_time_median_hours']}h, "
-                f"longest {stats['restore_time_max_hours']}h "
+                f"longest {stats['restore_time_max_hours']}h, "
+                f"failed deployment recovery median {stats['failed_deployment_recovery_median_hours']}h "
                 f"({stats['unresolved_incidents']} sev1/sev2 still open)",
                 file=sys.stderr,
             )
@@ -665,6 +699,16 @@ def record_event_main() -> None:
     inc.add_argument("--id", required=True, help="Incident identifier, shared by its opened/resolved events")
     inc.add_argument("--action", required=True, choices=["opened", "resolved"])
     inc.add_argument("--severity", choices=SEVERITIES, help="Required when --action opened")
+    inc.add_argument(
+        "--caused-by-deployment",
+        action="store_true",
+        help="Incident was caused by a deployment (used with --action opened)",
+    )
+    inc.add_argument(
+        "--deployment-sha",
+        default="",
+        help="Commit SHA of the deployment that caused the incident (implies --caused-by-deployment)",
+    )
 
     args = parser.parse_args()
     timestamp = args.timestamp or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -690,6 +734,11 @@ def record_event_main() -> None:
         event = {"type": "incident", "id": args.id, "action": args.action, "timestamp": timestamp}
         if args.severity:
             event["severity"] = args.severity
+        if args.action == "opened":
+            if args.caused_by_deployment or args.deployment_sha:
+                event["caused_by_deployment"] = True
+            if args.deployment_sha:
+                event["deployment_sha"] = args.deployment_sha
 
     path = append_event(Path(args.base_dir or _default_base_dir()) / "products" / args.product, event)
     print(f"Recorded {args.kind} event → {path}", file=sys.stderr)

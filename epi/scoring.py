@@ -100,6 +100,7 @@ CONTEXT_METRICS: tuple[str, ...] = (
     "mrs_per_engineer",
     "features_shipped",
     "restore_time_max_hours",
+    "failed_deployment_recovery_median_hours",
     "cycle_delivery_accuracy",
     "commit_intentionality",
     "bugfix_share",
@@ -117,6 +118,7 @@ _MANUAL_SOURCE_METRICS: frozenset[str] = frozenset(
         "cycle_delivery_accuracy",
         "restore_time_median_hours",
         "restore_time_max_hours",
+        "failed_deployment_recovery_median_hours",
     }
 )
 
@@ -129,6 +131,7 @@ _MEASURED_INPUTS: dict[str, frozenset[str]] = {
     "lead_time_days": frozenset({"lead_time_median_days"}),
     "restore_time_median_hours": frozenset({"restore_time_median_hours"}),
     "restore_time_max_hours": frozenset({"restore_time_max_hours"}),
+    "failed_deployment_recovery_median_hours": frozenset({"failed_deployment_recovery_median_hours"}),
 }
 
 
@@ -156,6 +159,7 @@ METRIC_LABELS: dict[str, str] = {
     "cycle_delivery_accuracy": "Cycle Delivery Accuracy",
     "restore_time_median_hours": "Time to Restore (Median)",
     "restore_time_max_hours": "Longest Restore",
+    "failed_deployment_recovery_median_hours": "Failed Deployment Recovery (Median)",
     "bus_factor": "Bus Factor",
     "knowledge_distribution": "Knowledge Distribution",
 }
@@ -447,6 +451,7 @@ def extract_metric_values(git_data: dict, manual_data: dict) -> dict[str, Any]:
 
     metrics["restore_time_median_hours"] = manual_data.get("restore_time_median_hours")
     metrics["restore_time_max_hours"] = manual_data.get("restore_time_max_hours")
+    metrics["failed_deployment_recovery_median_hours"] = manual_data.get("failed_deployment_recovery_median_hours")
 
     # From git data — use None when underlying data is insufficient
     if git_data:
@@ -752,7 +757,7 @@ def _metric_value_str(metric_name: str, value: Any) -> str:
     val_str = f"{value:.1f}" if isinstance(value, float) else str(value)
     if metric_name in _PERCENT_METRICS:
         val_str += "%"
-    elif metric_name.startswith("restore_time_"):
+    elif metric_name.startswith("restore_time_") or metric_name == "failed_deployment_recovery_median_hours":
         val_str += "h"
     elif metric_name == "lead_time_days":
         val_str += "d"

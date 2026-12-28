@@ -70,7 +70,7 @@ DORA now describes software delivery performance with five metrics in two groups
 |-------|-------------|-----|
 | Throughput | Change lead time | Yes: lead time, median commit-to-deployment (merge commits excluded) |
 | Throughput | Deployment frequency | Yes |
-| Throughput | Failed deployment recovery time | Yes, but broader: time to restore counts all sev1/sev2 incidents, not only those caused by a deployment |
+| Throughput | Failed deployment recovery time | Yes: broader time to restore counts all sev1/sev2 incidents; `failed_deployment_recovery_median_hours` tracks incidents flagged `--caused-by-deployment` as unbanded context |
 | Instability | Change failure rate | Yes: % of deployments that were a rollback or hotfix |
 | Instability | Deployment rework rate | No. EPI's bug-fix share counts bugfix commits, which is not the same thing |
 
